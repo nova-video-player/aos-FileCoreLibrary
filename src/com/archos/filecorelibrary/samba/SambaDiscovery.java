@@ -343,11 +343,9 @@ public class SambaDiscovery implements InternalDiscoveryListener {
         mLastListenerUpdate = SystemClock.elapsedRealtime();
         mThereIsAnUpdate = false;
 
-        // TODO MARC which is the one for chromecast NAT transversal?
         // Init the TCP and UDP discoveries
         if (! PreferenceManager.getDefaultSharedPreferences(mContext).getBoolean("pref_smb_disable_udp_discovery", false))
             mInternalDiscoveries.add(new UdpDiscovery(this, ipAddress, mSocketReadDurationMs));
-        // TODO MARC
         if (ENABLE_MDNS_DISCOVERY &&
                 ! PreferenceManager.getDefaultSharedPreferences(mContext).getBoolean("pref_smb_disable_mdns_discovery", false))
             mInternalDiscoveries.add(new MdnsDiscovery(this, mContext, mSocketReadDurationMs));

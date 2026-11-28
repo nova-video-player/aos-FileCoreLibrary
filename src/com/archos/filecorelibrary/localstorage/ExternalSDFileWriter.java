@@ -106,7 +106,6 @@ public class ExternalSDFileWriter {
             if (log.isDebugEnabled()) log.debug("delete: insert like it was an image imagesUri {}, filesUri {}", imagesUri, filesUri);
             contentResolver.insert(imagesUri, values);
 
-            // TODO MARC the real delete is there
             // Delete the created entry, such that content provider will delete the file.
             contentResolver.delete(filesUri, where, selectionArgs);
         }

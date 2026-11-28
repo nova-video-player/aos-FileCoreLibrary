@@ -219,7 +219,6 @@ public class NetworkCredentialsDatabase {
                     if (username.lastIndexOf("/") != -1) {
                         username = username.substring(username.lastIndexOf("/") + 1);
                     }
-                    // TODO MARC change for other network shortcuts...
                     String password = single.getPassword();
                     String path = "smb://" + single.getServer() + (single.getShare() != null ? "/" + single.getShare() : "");
                     saveCredential(new Credential(username, password, path, "",false));
