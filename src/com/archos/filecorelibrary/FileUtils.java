@@ -52,6 +52,7 @@ public class FileUtils {
     final static String SEPARATOR = "/";
     private static final String CURRENT_DIRECTORY = ".";
     private static final String PARENT_DIRECTORY = "..";
+    private static final Pattern INVALID_PERCENT_ENCODING = Pattern.compile("%(?![0-9A-Fa-f]{2})");
 
     public static String getParentUrl(String url) {
         int index;
@@ -311,7 +312,7 @@ public class FileUtils {
                 str = str.substring(0, str.length() - 1);
             }
             int lastSlash = str.lastIndexOf('/');
-            String name = (lastSlash >= 0 && lastSlash < str.length() - 1) ? Uri.decode(str.substring(lastSlash + 1)) : null;
+            String name = (lastSlash >= 0 && lastSlash < str.length() - 1) ? Uri.decode(escapeInvalidPercentEncoding(str.substring(lastSlash + 1))) : null;
             if (name == null || name.isEmpty()) {
                 if (str.lastIndexOf("/") >= 0 && str.lastIndexOf("/") < (str.length() - 1))
                     name = str.substring(str.lastIndexOf("/") + 1);
@@ -444,7 +445,7 @@ public class FileUtils {
             if (seg.isEmpty()) {
                 continue;
             }
-            uriEncodedString.append("/").append(Uri.encode(Uri.decode(seg)));
+            uriEncodedString.append("/").append(Uri.encode(Uri.decode(escapeInvalidPercentEncoding(seg))));
             count++;
         }
         if (endsWithSlash) {
@@ -479,7 +480,7 @@ public class FileUtils {
             if (seg.isEmpty()) {
                 continue;
             }
-            uriDecodedString.append("/").append(Uri.decode(seg));
+            uriDecodedString.append("/").append(Uri.decode(escapeInvalidPercentEncoding(seg)));
             count++;
         }
         if (endsWithSlash) {
@@ -490,15 +491,41 @@ public class FileUtils {
     }
 
     /**
-     * Escapes only the characters that are meaningful to {@link Uri} parsing (the fragment and
-     * query delimiters '#' and '?') so that names containing them survive a parse/format round
-     * trip. Everything else (spaces, brackets, ...) is kept literal: those characters are valid
-     * in a path and must stay unencoded to remain identical to the paths already stored in the
-     * media database and to what remote servers expect.
+     * Escapes only the characters that are meaningful to {@link Uri} parsing ('%', '#', '?') so
+     * that names containing them survive a parse/format round trip. Everything else (spaces,
+     * brackets, ...) is kept literal: those characters are valid in a path and must stay
+     * unencoded to remain identical to the paths already stored in the media database and to
+     * what remote servers expect.
      */
     public static String escapeUriPathDelimiters(String name) {
         if (name == null) return null;
-        return name.replace("#", "%23").replace("?", "%3F");
+        return name.replace("%", "%25").replace("#", "%23").replace("?", "%3F");
+    }
+
+    /**
+     * Escapes a '%' that does not begin a valid two-hex-digit escape sequence, repairing raw
+     * legacy names such as "100% Quality.mkv" before decoding. A raw '%' followed by two hex
+     * digits is ambiguous and is left unchanged; legacy rows in that form require a reindex.
+     */
+    public static String escapeInvalidPercentEncoding(String value) {
+        if (value == null) return null;
+        if (value.indexOf('%') < 0) return value;
+        return INVALID_PERCENT_ENCODING.matcher(value).replaceAll("%25");
+    }
+
+    /**
+     * Returns the path text stored in MediaStore's _data column for the supplied URI. A
+     * file-scheme URI is decoded; a scheme-less value is already a raw _data path and is
+     * returned unchanged; any other scheme is returned verbatim. Legacy raw names containing
+     * a '%' followed by two hex digits remain ambiguous and require a reindex.
+     */
+    public static String getMediaDbPath(Uri uri) {
+        if (uri == null) return null;
+        String scheme = uri.getScheme();
+        if ("file".equals(scheme)) {
+            return removeFileSlashSlash(decodeUri(uri));
+        }
+        return uri.toString();
     }
 
     public static Uri buildChildUri(Uri parent, String childName){

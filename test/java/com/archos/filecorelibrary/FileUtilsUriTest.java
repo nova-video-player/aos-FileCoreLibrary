@@ -128,6 +128,73 @@ public class FileUtilsUriTest {
     }
 
     @Test
+    public void testPercentInName() {
+        Uri parent = Uri.parse("smb://server/share/Movies/");
+        Uri child = FileUtils.buildChildUri(parent, "Movie 100% Quality #1.mkv");
+        assertEquals("smb://server/share/Movies/Movie 100%25 Quality %231.mkv", child.toString());
+        assertEquals("Movie 100% Quality #1.mkv", FileUtils.getName(child));
+        assertEquals("smb://server/share/Movies/Movie 100% Quality #1.mkv", FileUtils.decodeUri(child));
+        assertEquals("smb://server/share/Movies/Movie%20100%25%20Quality%20%231.mkv",
+                FileUtils.encodeUri(child).toString());
+
+        Uri percentOnly = FileUtils.buildChildUri(parent, "100%.mkv");
+        assertEquals("smb://server/share/Movies/100%25.mkv", percentOnly.toString());
+        assertEquals("100%.mkv", FileUtils.getName(percentOnly));
+        assertEquals("Movie 100% Quality.mkv",
+                FileUtils.getName(Uri.parse("smb://server/share/Movies/Movie 100% Quality.mkv")));
+
+        Uri existingEscape = FileUtils.buildChildUri(parent, "100%25.mkv");
+        assertEquals("smb://server/share/Movies/100%2525.mkv", existingEscape.toString());
+        assertEquals("100%25.mkv", FileUtils.getName(existingEscape));
+
+        Uri oneHexDigit = FileUtils.buildChildUri(parent, "100%2.mkv");
+        assertEquals("smb://server/share/Movies/100%252.mkv", oneHexDigit.toString());
+        assertEquals("100%2.mkv", FileUtils.getName(oneHexDigit));
+
+        Uri hexPair = FileUtils.buildChildUri(parent, "50%50.mkv");
+        assertEquals("smb://server/share/Movies/50%2550.mkv", hexPair.toString());
+        assertEquals("50%50.mkv", FileUtils.getName(hexPair));
+
+        String localPath = "/storage/Movie 100% Quality.mkv";
+        Uri localUri = Uri.parse("file://" + FileUtils.escapeUriPathDelimiters(localPath));
+        assertEquals("file:///storage/Movie 100%25 Quality.mkv", localUri.toString());
+        assertEquals(localPath, localUri.getPath());
+        assertEquals(localPath, FileUtils.getMediaDbPath(localUri));
+    }
+
+    @Test
+    public void testOrdinaryNameStaysLiteral() {
+        assertEquals("My Movie [1080p].mkv", FileUtils.escapeUriPathDelimiters("My Movie [1080p].mkv"));
+        assertEquals("Amélie.mkv", FileUtils.escapeUriPathDelimiters("Amélie.mkv"));
+        assertEquals("My Movie [1080p].mkv", FileUtils.getName(Uri.parse("file:///storage/My Movie [1080p].mkv")));
+        assertEquals("/storage/My Movie [1080p].mkv",
+                FileUtils.getMediaDbPath(Uri.parse("file:///storage/My%20Movie%20%5B1080p%5D.mkv")));
+
+        String localPath = "/storage/My Movie [1080p].mkv";
+        Uri localUri = Uri.parse("file://" + FileUtils.escapeUriPathDelimiters(localPath));
+        assertEquals("file:///storage/My Movie [1080p].mkv", localUri.toString());
+        assertEquals(localPath, localUri.getPath());
+    }
+
+    @Test
+    public void testGetMediaDbPath() {
+        assertEquals("/storage/emulated/0/Movies/My Movie [1080p].mkv",
+                FileUtils.getMediaDbPath(Uri.parse("file:///storage/emulated/0/Movies/My Movie [1080p].mkv")));
+        assertEquals("/storage/emulated/0/Movies/Movie 100% Quality.mkv",
+                FileUtils.getMediaDbPath(Uri.parse("file:///storage/emulated/0/Movies/Movie 100%25 Quality.mkv")));
+        assertEquals("/storage/emulated/0/Movies/Movie 100%25 Quality.mkv",
+                FileUtils.getMediaDbPath(Uri.parse("/storage/emulated/0/Movies/Movie 100%25 Quality.mkv")));
+        assertEquals("/storage/emulated/0/Movies/50%50.mkv",
+                FileUtils.getMediaDbPath(Uri.parse("file:///storage/emulated/0/Movies/50%2550.mkv")));
+        assertEquals("/storage/emulated/0/Movies/Movie 100% Quality.mkv",
+                FileUtils.getMediaDbPath(Uri.parse("/storage/emulated/0/Movies/Movie 100% Quality.mkv")));
+        assertEquals("/storage/emulated/0/Movies/50%50.mkv",
+                FileUtils.getMediaDbPath(Uri.parse("/storage/emulated/0/Movies/50%50.mkv")));
+        assertEquals("smb://server/share/Movies/Movie 100%25 Quality.mkv",
+                FileUtils.getMediaDbPath(Uri.parse("smb://server/share/Movies/Movie 100%25 Quality.mkv")));
+    }
+
+    @Test
     public void testGetNameWithQueryParams() {
         Uri contentUri = Uri.parse("content://com.archos.media.videocommunity/external/video/media/12345?blocking=1&orig_id=12345");
         assertEquals("12345", FileUtils.getName(contentUri));
