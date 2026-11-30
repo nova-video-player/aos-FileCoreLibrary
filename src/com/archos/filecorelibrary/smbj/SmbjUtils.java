@@ -14,6 +14,8 @@
 
 package com.archos.filecorelibrary.smbj;
 
+import com.archos.filecorelibrary.NetworkHost;
+
 import static com.archos.filecorelibrary.FileUtils.getShareName;
 
 import android.content.Context;
@@ -111,11 +113,11 @@ public class SmbjUtils {
         NetworkCredentialsDatabase.Credential cred = NetworkCredentialsDatabase.getInstance().getCredential(uri.toString());
         if (cred == null)
             cred = new NetworkCredentialsDatabase.Credential("anonymous", "", buildKeyFromUri(uri).toString(), "", true);
-        String server = uri.getHost();
+        String server = NetworkHost.host(uri);
         String password = cred.getPassword();
         String username = cred.getUsername();
         String domain = cred.getDomain();
-        int port = uri.getPort();
+        int port = NetworkHost.port(uri);
         Connection smbConnection = smbjConnections.get(cred);
         // a connection can be TCP-connected yet have no authenticated session if a previous
         // authenticate() call failed (e.g. STATUS_ACCESS_DENIED for another share on the same

@@ -14,6 +14,8 @@
 
 package com.archos.filecorelibrary.jcifs;
 
+import com.archos.filecorelibrary.NetworkHost;
+
 import static com.archos.filecorelibrary.jcifs.NovaSmbFile.getIpUriString;
 
 import android.content.Context;
@@ -363,11 +365,11 @@ public class JcifsUtils {
 
     private static SmbEndpoint getEndpoint(Uri uri) throws MalformedURLException {
         Uri resolvedUri = Uri.parse(getIpUriString(uri));
-        String server = resolvedUri.getHost();
+        String server = NetworkHost.uriHost(resolvedUri);
         if (server == null || server.isEmpty()) {
             throw new MalformedURLException("SMB URI has no server: " + uri);
         }
-        return new SmbEndpoint(server, resolvedUri.getPort());
+        return new SmbEndpoint(server, NetworkHost.port(resolvedUri));
     }
 
     private static boolean probeTransport(CIFSContext context, SmbEndpoint endpoint) throws IOException {

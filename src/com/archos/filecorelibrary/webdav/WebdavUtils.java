@@ -14,6 +14,10 @@
 
 package com.archos.filecorelibrary.webdav;
 
+import okhttp3.HttpUrl;
+
+import com.archos.filecorelibrary.NetworkHost;
+
 import android.content.Context;
 import android.net.Uri;
 
@@ -129,8 +133,8 @@ public class WebdavUtils {
                 builder.addInterceptor(logging);
             }
             // Add preemptive authentication scoped strictly to matching origin
-            final String authHost = uri.getHost();
-            final int authPort = uri.getPort() != -1 ? uri.getPort() : ("https".equalsIgnoreCase(uri.getScheme()) || "webdavs".equalsIgnoreCase(uri.getScheme()) ? 443 : 80);
+            final String authHost = okHttpHost(NetworkHost.host(uri));
+            final int authPort = NetworkHost.effectivePort(uri.getScheme(), NetworkHost.port(uri));
             final boolean wasHttps = "https".equalsIgnoreCase(uri.getScheme()) || "webdavs".equalsIgnoreCase(uri.getScheme());
             final String preemptiveCredential = Credentials.basic(username, password, StandardCharsets.UTF_8);
 
@@ -209,6 +213,14 @@ public class WebdavUtils {
         return sardine;
     }
 
+    // Host as OkHttp canonicalizes it (an IPv4-mapped IPv6 literal becomes IPv4) so it
+    // compares with HttpUrl.host() of outgoing requests.
+    static String okHttpHost(String host) {
+        if (host == null) return null;
+        HttpUrl url = HttpUrl.parse("http://" + NetworkHost.forUri(host) + "/");
+        return url != null ? url.host() : host;
+    }
+
     public synchronized OkHttpClient getHttpClient(Uri uri) {
         NetworkCredentialsDatabase.Credential cred = NetworkCredentialsDatabase.getInstance().getCredential(uri.toString());
         if (cred == null)
@@ -230,9 +242,9 @@ public class WebdavUtils {
         }
         if (log.isTraceEnabled()) log.trace("resolveRedirect: cache miss for " + key);
 
-        String baseUrl = uri.getScheme() + "://" + uri.getHost();
-        if (uri.getPort() != -1) {
-            baseUrl += ":" + uri.getPort();
+        String baseUrl = uri.getScheme() + "://" + NetworkHost.uriHost(uri);
+        if (NetworkHost.port(uri) != -1) {
+            baseUrl += ":" + NetworkHost.port(uri);
         }
 
         Request request = new Request.Builder().url(baseUrl + "/").method("OPTIONS", null).build();

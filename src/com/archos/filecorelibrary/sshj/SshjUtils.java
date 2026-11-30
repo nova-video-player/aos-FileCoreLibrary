@@ -14,6 +14,8 @@
 
 package com.archos.filecorelibrary.sshj;
 
+import com.archos.filecorelibrary.NetworkHost;
+
 import static com.archos.filecorelibrary.FileUtils.caughtException;
 import static com.archos.filecorelibrary.FileUtils.encodeUri;
 
@@ -84,10 +86,10 @@ public class SshjUtils {
             NetworkCredentialsDatabase.Credential cred = NetworkCredentialsDatabase.getInstance().getCredential(uri.toString());
             if (cred == null)
                 cred = new NetworkCredentialsDatabase.Credential("anonymous", "", buildKeyFromUri(uri).toString(), "", true);
-            String server = uri.getHost();
+            String server = NetworkHost.host(uri);
             String password = cred.getPassword();
             String username = cred.getUsername();
-            int port = uri.getPort();
+            int port = NetworkHost.port(uri);
             SSHClient sshClient = sshClients.get(cred);
             if (sshClient == null || !sshClient.isConnected()) {
                 // An SFTP client belongs to one SSH transport; never reuse it after reconnect.

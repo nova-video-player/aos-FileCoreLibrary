@@ -14,6 +14,8 @@
 
 package com.archos.filecorelibrary.ftp;
 
+import com.archos.filecorelibrary.NetworkHost;
+
 import java.io.IOException;
 import java.net.SocketException;
 import java.time.Duration;
@@ -109,7 +111,7 @@ public class Session {
 
     private FTPClient connectNewFTPClient(Uri path, int mode) throws SocketException, IOException, AuthenticationException {
         // Use default port if not set
-        int port = path.getPort();
+        int port = NetworkHost.port(path);
         if (port < 0) port = 21; // default port
 
         String username = "anonymous"; // default user
@@ -134,7 +136,7 @@ public class Session {
         ftp.setSendDataSocketBufferSize(DATA_SOCKET_SEND_BUFFER_SIZE);
 
         // try to connect
-        ftp.connect(path.getHost(), port);
+        ftp.connect(NetworkHost.host(path), port);
         if (FTPReply.isPositiveCompletion(ftp.getReplyCode())) {
             if (log.isDebugEnabled()) log.debug("connectNewFTPClient: connected to {}", path);
             // enter passive mode
@@ -183,7 +185,7 @@ public class Session {
 
     private FTPSClient connectNewFTPSClient(Uri path, int mode) throws SocketException, IOException, AuthenticationException {
         // Use default port if not set
-        int port = path.getPort();
+        int port = NetworkHost.port(path);
         if (port < 0) port = 21; // default port
 
         String username = "anonymous"; // default user
@@ -208,7 +210,7 @@ public class Session {
         ftp.setSendDataSocketBufferSize(DATA_SOCKET_SEND_BUFFER_SIZE);
 
         // try to connect
-        ftp.connect(path.getHost(), port);
+        ftp.connect(NetworkHost.host(path), port);
         if (FTPReply.isPositiveCompletion(ftp.getReplyCode())) {
             if (log.isDebugEnabled()) log.debug("connectNewFTPSClient: connected to {}", path);
             // enter passive mode

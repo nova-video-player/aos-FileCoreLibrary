@@ -14,6 +14,8 @@
 
 package com.archos.filecorelibrary.jcifs;
 
+import com.archos.filecorelibrary.NetworkHost;
+
 import static com.archos.filecorelibrary.samba.SambaDiscovery.dumpShareNameResolver;
 import static com.archos.filecorelibrary.samba.SambaDiscovery.getIpFromShareName;
 
@@ -41,26 +43,26 @@ public class NovaSmbFile {
     private static final Logger log = LoggerFactory.getLogger(NovaSmbFile.class);
 
     public static String getIpUriString(Uri uri) {
-        String shareName = uri.getHost();
+        String shareName = NetworkHost.uriHost(uri);
         if (log.isTraceEnabled()) log.trace("getIpUriString: uri {}, shareName {}, shareNameIp {}", uri, shareName, getIpFromShareName(shareName));
         if (log.isTraceEnabled()) log.trace("getIpUriString: shareNameResolver hashtable {}", dumpShareNameResolver());
         String shareNameIP = getIpFromShareName(shareName);
         String decodedUri = FileUtils.decodeUri(uri);
         if (shareNameIP == null) return decodedUri;
-        else return decodedUri.replaceFirst(shareName, shareNameIP);
+        else return NetworkHost.replaceHost(decodedUri, shareName, shareNameIP);
     }
 
     public String getCanonicalPath() {
-        return smbFile.getCanonicalPath().replaceFirst(shareIP, shareName);
+        return NetworkHost.replaceHost(smbFile.getCanonicalPath(), shareIP, shareName);
     }
 
     public String getName() {
-        return smbFile.getName().replaceFirst(shareIP, shareName);
+        return NetworkHost.replaceLeadingHost(smbFile.getName(), shareIP, shareName);
     }
 
     public NovaSmbFile(Uri uri, CIFSContext cifsContext) throws MalformedURLException {
         originalUri = uri;
-        shareName = uri.getHost();
+        shareName = NetworkHost.uriHost(uri);
         if (log.isTraceEnabled()) log.trace("NovaSmbFile: shareNameResolver hashtable {}", dumpShareNameResolver());
         String shareNameIP = getIpFromShareName(shareName);
         if (log.isTraceEnabled()) log.trace("NovaSmbFile: uri {}, shareName {}, shareNameIP {}", uri, shareName, shareNameIP);
@@ -70,7 +72,7 @@ public class NovaSmbFile {
             shareIP = shareName;
         } else {
             shareIP = shareNameIP;
-            smbFile = new SmbFile(uriDecoded.replaceFirst(shareName, shareIP), cifsContext);
+            smbFile = new SmbFile(NetworkHost.replaceHost(uriDecoded, shareName, shareIP), cifsContext);
         }
     }
 }

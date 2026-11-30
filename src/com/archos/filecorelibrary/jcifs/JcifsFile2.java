@@ -15,6 +15,8 @@
 
 package com.archos.filecorelibrary.jcifs;
 
+import com.archos.filecorelibrary.NetworkHost;
+
 import android.content.Context;
 import android.net.Uri;
 import android.util.Log;
@@ -78,8 +80,8 @@ public class JcifsFile2 extends MetaFile2 {
     private void buildJcifsFile2(SmbFile file, String shareName, String shareIp) throws SmbException {
         if (shareIp == null) shareIp = shareName;
         buildJcifsFile2(file);
-        mUriString = mUriString.replaceFirst(shareIp, shareName);
-        mName = mName.replaceFirst(shareIp, shareName);
+        mUriString = NetworkHost.replaceHost(mUriString, shareIp, shareName);
+        mName = NetworkHost.replaceLeadingHost(mName, shareIp, shareName);
     }
 
     private void buildJcifsFile2(NovaSmbFile nFile) throws SmbException {

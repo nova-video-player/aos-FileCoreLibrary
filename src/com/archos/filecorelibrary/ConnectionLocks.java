@@ -25,9 +25,9 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class ConnectionLocks {
     private final ConcurrentHashMap<String, Object> locks = new ConcurrentHashMap<>();
     public Object forUri(Uri uri) {
-        String host = uri.getHost();
+        String host = NetworkHost.host(uri);
         if (host == null) throw new IllegalArgumentException("Missing SSH host");
         return locks.computeIfAbsent(host.toLowerCase(Locale.ROOT) + ":"
-                + (uri.getPort() < 0 ? 22 : uri.getPort()), key -> new Object());
+                + (NetworkHost.port(uri) < 0 ? 22 : NetworkHost.port(uri)), key -> new Object());
     }
 }

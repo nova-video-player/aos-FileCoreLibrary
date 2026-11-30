@@ -23,6 +23,8 @@ import android.database.sqlite.SQLiteException;
 import android.database.sqlite.SQLiteOpenHelper;
 import android.util.Base64;
 
+import com.archos.filecorelibrary.NetworkHost;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -31,8 +33,11 @@ import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
 import java.security.Key;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.SecretKeySpec;
@@ -51,6 +56,10 @@ public class NetworkCredentialsDatabase {
     private static NetworkCredentialsDatabase networkDatabase;
     //useful to keep both temporary and saved credentials
     private final ConcurrentHashMap<String,Credential> mCredentials;
+    // Lookups scan the whole map while a replacement inserts one spelling and removes others:
+    // both run under this lock so a reader never sees a folder without its credential and two
+    // replacements of the same folder cannot remove each other's entries.
+    private final ReentrantReadWriteLock mLock = new ReentrantReadWriteLock();
     private boolean credentialsLoaded;
     private DatabaseHelper mDBHelper;
     private SQLiteDatabase mDB;
@@ -155,22 +164,81 @@ public class NetworkCredentialsDatabase {
      * THIS WON'T SAVE IT use saveCredential instead
      */
     public void addCredential(Credential cred){
-        mCredentials.put(cred.getUriString(), cred);
+        replaceInMemory(cred, false);
     }
 
     public synchronized void saveCredential(Credential cred){
-        if (log.isDebugEnabled()) log.debug("saveCredential: path {}, username={}", cred.getUriString(), cred.getUsername());
-        mCredentials.put(cred.getUriString(), cred);
-        open();
-        ContentValues initialValues = new ContentValues(1);
-        initialValues.put(KEY_PATH, cred.getUriString());
-        initialValues.put(KEY_USERNAME, cred.getUsername());
-        initialValues.put(KEY_DOMAIN, cred.getDomain());
-        initialValues.put(KEY_PASSWORD, encrypt(cred.getPassword()));
-        mDB.insertWithOnConflict(CREDENTIALS_TABLE, null, initialValues, SQLiteDatabase.CONFLICT_REPLACE);
-        cred.mIsTemporary = false;
-        close();
+        persist(cred, true);
+        replaceInMemory(cred, false);
     }
+
+    // Stores the credential; with replaceEquivalent, also deletes the rows saved for the same
+    // folder under other spellings.
+    private synchronized void persist(Credential cred, boolean replaceEquivalent) {
+        if (log.isDebugEnabled()) log.debug("saveCredential: path {}, username={}", cred.getUriString(), cred.getUsername());
+        String folder = NetworkHost.folderKey(cred.getUriString());
+        open();
+        try {
+            mDB.beginTransaction();
+            try {
+                // rows saved for the same folder under another spelling, including ones no longer
+                // in memory because a temporary credential replaced them there
+                if (replaceEquivalent && folder != null) {
+                    List<String> equivalent = new ArrayList<>();
+                    try (Cursor cursor = mDB.query(CREDENTIALS_TABLE, new String[]{KEY_PATH}, null, null, null, null, null)) {
+                        while (cursor != null && cursor.moveToNext()) {
+                            String stored = cursor.getString(0);
+                            if (stored != null && !stored.equals(cred.getUriString())
+                                    && folder.equals(NetworkHost.folderKey(stored))) equivalent.add(stored);
+                        }
+                    }
+                    for (String stored : equivalent)
+                        mDB.delete(CREDENTIALS_TABLE, KEY_PATH + "= ?", new String[]{stored});
+                }
+                ContentValues initialValues = new ContentValues(1);
+                initialValues.put(KEY_PATH, cred.getUriString());
+                initialValues.put(KEY_USERNAME, cred.getUsername());
+                initialValues.put(KEY_DOMAIN, cred.getDomain());
+                initialValues.put(KEY_PASSWORD, encrypt(cred.getPassword()));
+                mDB.insertWithOnConflict(CREDENTIALS_TABLE, null, initialValues, SQLiteDatabase.CONFLICT_REPLACE);
+                mDB.setTransactionSuccessful();
+            } finally {
+                mDB.endTransaction();
+            }
+        } finally {
+            close();
+        }
+        cred.mIsTemporary = false;
+    }
+    // A credential entered again for the same folder under another spelling (IPv6 text form,
+    // "%3A" port separator, default port, path escaping, trailing '/') replaces the previous
+    // in-memory entries; saveCredential() also replaces the stored rows. A migrated credential
+    // (legacy import) keeps the other spellings and is not added when a temporary login for the
+    // same folder is already in use.
+    // temporary login already present for the folder wins and the entry is not added.
+    private void replaceInMemory(Credential cred, boolean migrated) {
+        mLock.writeLock().lock();
+        try {
+            String folder = NetworkHost.folderKey(cred.getUriString());
+            if (migrated) {
+                for (Credential stored : mCredentials.values()) {
+                    if (!stored.isTemporary()) continue;
+                    String storedFolder = NetworkHost.folderKey(stored.getUriString());
+                    if (folder != null ? folder.equals(storedFolder) : stored.getUriString().equals(cred.getUriString()))
+                        return;
+                }
+            }
+            mCredentials.put(cred.getUriString(), cred);
+            if (migrated || folder == null) return;
+            for (String stored : new ArrayList<>(mCredentials.keySet())) {
+                if (!stored.equals(cred.getUriString()) && folder.equals(NetworkHost.folderKey(stored)))
+                    mCredentials.remove(stored);
+            }
+        } finally {
+            mLock.writeLock().unlock();
+        }
+    }
+
     public List<Credential> getAllPersistentCredentials(){
         List<Credential> persistentCredentials =  new ArrayList<Credential>();
         for(Credential cred : mCredentials.values()){
@@ -198,6 +266,7 @@ public class NetworkCredentialsDatabase {
                         int domainColumnIndex = cursor.getColumnIndex(KEY_DOMAIN);
                         int shortcutCount = cursor.getCount();
 
+                        List<Credential> loaded = new ArrayList<>();
                         if (shortcutCount > 0) {
                             cursor.moveToFirst();
                             do {
@@ -205,9 +274,10 @@ public class NetworkCredentialsDatabase {
                                 String username = cursor.getString(usernameColumnIndex);
                                 String domain = cursor.getString(domainColumnIndex);
                                 String password = decrypt(cursor.getString(passwordColumnIndex));
-                                mCredentials.putIfAbsent(path, new Credential(username, password, path, domain,false));
+                                loaded.add(new Credential(username, password, path, domain,false));
                             } while (cursor.moveToNext());
                         }
+                        mergeLoaded(loaded);
                     }
                 }
                 close();
@@ -221,7 +291,12 @@ public class NetworkCredentialsDatabase {
                     }
                     String password = single.getPassword();
                     String path = "smb://" + single.getServer() + (single.getShare() != null ? "/" + single.getShare() : "");
-                    saveCredential(new Credential(username, password, path, "",false));
+                    // stored under its own spelling only: rows the user saved for the same
+                    // folder under another spelling are kept, and a temporary login entered
+                    // before loading finished stays in use for this session
+                    Credential migrated = new Credential(username, password, path, "",false);
+                    persist(migrated, false);
+                    replaceInMemory(migrated, true);
                     SambaConfiguration.deleteSingleSetting(single.getSection());
 
                 }
@@ -230,6 +305,28 @@ public class NetworkCredentialsDatabase {
                 close();
             }
             credentialsLoaded = true;
+        }
+    }
+    // A login entered before loading finished (e.g. a temporary one) is newer than the stored
+    // rows: keep it and skip stored rows for the same folder under any spelling. Equivalent
+    // stored rows are all loaded, getCredential() ranks them.
+    private void mergeLoaded(List<Credential> loaded) {
+        mLock.writeLock().lock();
+        try {
+            Set<String> present = new HashSet<>();
+            for (String stored : mCredentials.keySet()) {
+                String folder = NetworkHost.folderKey(stored);
+                present.add(folder != null ? folder : stored);
+            }
+            for (Credential cred : loaded) {
+                String path = cred.getUriString();
+                if (path == null) continue;
+                String folder = NetworkHost.folderKey(path);
+                if (present.contains(folder != null ? folder : path)) continue;
+                mCredentials.putIfAbsent(path, cred);
+            }
+        } finally {
+            mLock.writeLock().unlock();
         }
     }
     private void open() throws SQLException {
@@ -260,39 +357,67 @@ public class NetworkCredentialsDatabase {
         args[0] = uriString;
         mDB.delete(CREDENTIALS_TABLE, KEY_PATH+"= ?",args);
         close();
-        mCredentials.remove(uriString);
+        mLock.writeLock().lock();
+        try {
+            mCredentials.remove(uriString);
+        } finally {
+            mLock.writeLock().unlock();
+        }
     }
 
     public Credential getCredential(String uriString){
-        if(mCredentials.containsKey(uriString)) {
-            return mCredentials.get(uriString);
-        }
-        if(uriString.endsWith("/")&&uriString.length()>1&&mCredentials.containsKey(uriString.substring(0, uriString.length()-1))){
-            return mCredentials.get(uriString.substring(0, uriString.length()-1));
-        }
-        /*
-            now we check if a parent has credentials, we will keep the longest one
-         */
+        if (uriString == null) return null;
+        // Network URIs are matched on their canonical endpoint and the longest folder prefix,
+        // so equivalent spellings of a server compete fairly; URIs without a parsable authority
+        // (e.g. unbracketed IPv6 keys saved by older versions) never match.
+        String key = NetworkHost.comparableKey(uriString);
         Credential ret = null;
-        for(String parent : mCredentials.keySet()){
-            if(uriString.startsWith(parent)){ // this is potentially the right one
-                if(parent.endsWith("/")&&(ret==null||ret.getUriString().length()<parent.length())) { // this one is appropriate
-                    ret = mCredentials.get(parent);
-                }
-                else{
-                    //we have to check if the character after the string "parent" is a / or nothing
-                    // to avoid these cases :
-                    // credential for /this/is/a/path
-                    // uriString : /this/is/a/pathbutdifferent
-                    if(uriString.charAt(parent.length())=='/'&&(ret==null||ret.getUriString().length()<parent.length())) {
-                        ret = mCredentials.get(parent);
-                    }
-                }
+        if (key != null) {
+            mLock.readLock().lock();
+            try {
+                ret = getCredentialByComparableKey(key, uriString);
+            } finally {
+                mLock.readLock().unlock();
             }
         }
-        if (ret != null) if (log.isDebugEnabled()) log.debug("getCredential: found credential user {} for {} while searching for {}", ret.getUsername(), ret.getUriString(), uriString);
-        else if (log.isTraceEnabled()) log.trace("getCredential: no credential found");
+        if (ret != null) {
+            if (log.isDebugEnabled()) log.debug("getCredential: found credential user {} for {} while searching for {}", ret.getUsername(), ret.getUriString(), uriString);
+        } else if (log.isTraceEnabled()) log.trace("getCredential: no credential found");
         return ret;
+    }
+
+    // Matches spellings of the same server that differ from the stored key: IPv6 text form,
+    // host case, explicit or omitted default port, legacy "%3A" port separator, path escaping.
+    // Keys that cannot be parsed (e.g. unbracketed IPv6 saved by older versions) are ignored.
+    // The longest matching folder wins. Equally specific entries (equivalent spellings stored by
+    // older versions) are ranked: exact spelling of the requested URI, then a raw folder prefix
+    // of it, then the smallest key so the result never depends on map iteration order.
+    private Credential getCredentialByComparableKey(String key, String uriString) {
+        Credential ret = null;
+        int retLength = -1;
+        int retSpelling = -1;
+        for (Credential cred : mCredentials.values()) {
+            String parent = NetworkHost.folderKey(cred.getUriString());
+            if (parent == null) continue;
+            if (!key.equals(parent) && !key.startsWith(parent + "/")) continue;
+            int spelling = spellingRank(cred.getUriString(), uriString);
+            boolean better = parent.length() > retLength
+                    || (parent.length() == retLength && (spelling != retSpelling ? spelling > retSpelling
+                        : cred.getUriString().compareTo(ret.getUriString()) < 0));
+            if (better) {
+                ret = cred;
+                retLength = parent.length();
+                retSpelling = spelling;
+            }
+        }
+        return ret;
+    }
+
+    // 2: stored key is exactly the requested URI; 1: raw folder prefix of it; 0: other spelling
+    private static int spellingRank(String stored, String uriString) {
+        if (stored.equals(uriString)) return 2;
+        String folder = stored.endsWith("/") ? stored.substring(0, stored.length() - 1) : stored;
+        return uriString.equals(folder) || uriString.startsWith(folder + "/") ? 1 : 0;
     }
 
     private static String encrypt(String password){

@@ -14,6 +14,8 @@
 
 package com.archos.filecorelibrary.sftp;
 
+import com.archos.filecorelibrary.NetworkHost;
+
 import android.net.Uri;
 import com.archos.filecorelibrary.ConnectionLocks;
 
@@ -175,13 +177,13 @@ public class SFTPSession {
             return session;
         }
         JSch jsch=new JSch();
-        int port = path.getPort();
+        int port = NetworkHost.port(path);
         if (port < 0) {
             port = 22;
         }
         try {
             if (log.isDebugEnabled()) log.debug("getSession: opening new session for {}@{}:{}", username, path.getHost(), port);
-            session = jsch.getSession(username, path.getHost(), port);
+            session = jsch.getSession(username, NetworkHost.host(path), port);
             session.setPassword(password);
             java.util.Properties config = new java.util.Properties();
             config.put("StrictHostKeyChecking", "no");

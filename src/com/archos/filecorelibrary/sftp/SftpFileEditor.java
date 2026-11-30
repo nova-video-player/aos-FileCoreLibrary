@@ -14,6 +14,8 @@
 
 package com.archos.filecorelibrary.sftp;
 
+import com.archos.filecorelibrary.NetworkHost;
+
 import android.net.Uri;
 import android.util.Log;
 
@@ -185,7 +187,7 @@ public class SftpFileEditor  extends FileEditor{
 
     @Override
     public boolean move(Uri uri) {
-        if(!mUri.getScheme().equals(uri.getScheme())|| !mUri.getHost().equals(uri.getHost())||mUri.getPort()!=uri.getPort())
+        if(!mUri.getScheme().equals(uri.getScheme())|| !NetworkHost.sameHost(NetworkHost.host(mUri), NetworkHost.host(uri))||NetworkHost.port(mUri)!=NetworkHost.port(uri))
             return false;
         if (log.isDebugEnabled()) log.debug("move: {} to {}", mUri, uri);
         Channel channel = null;
