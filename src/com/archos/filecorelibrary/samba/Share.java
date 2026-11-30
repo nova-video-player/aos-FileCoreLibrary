@@ -18,6 +18,8 @@ import android.net.Uri;
 import android.os.Parcel;
 import android.os.Parcelable;
 
+import com.archos.filecorelibrary.NetworkHost;
+
 public class Share implements Parcelable {
     final String mName;
     final String mAddress;
@@ -88,14 +90,26 @@ public class Share implements Parcelable {
         return sb.toString();
     }
 
+    // Names with spaces work: the name is replaced by the discovered IP when the share is opened.
+    // URI delimiters would move the port or path into another URI component.
+    static boolean isUsableAsUriHost(String name) {
+        for (int i = 0; i < name.length(); i++) {
+            if ("#?/@:[]%\\".indexOf(name.charAt(i)) >= 0) return false;
+        }
+        return true;
+    }
+
     /**
-     * @return an Uri built with the Host name (if it is not null) or with the IP if the Host name is null or empty
+     * @return an Uri built with the Host name (if it is not null) or with the IP if the Host name is null or empty,
+     * keeping the port of the discovered address. A name that cannot be a URI host (a DNS-SD instance
+     * name such as "Studio #2") opens the discovered address instead.
      */
     public Uri toUri() {
-        if (mName==null || mName.isEmpty()) {
+        if (mName==null || mName.isEmpty() || !isUsableAsUriHost(mName)) {
             return Uri.parse(mAddress);
         } else {
-            return Uri.parse("smb://"+mName+"/");
+            int port = mAddress != null ? NetworkHost.port(Uri.parse(mAddress)) : -1;
+            return Uri.parse("smb://" + mName + (port != -1 ? ":" + port : "") + "/");
         }
     }
 

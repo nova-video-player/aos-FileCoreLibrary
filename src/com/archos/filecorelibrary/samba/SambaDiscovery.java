@@ -23,13 +23,17 @@ import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Hashtable;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+
+import com.archos.filecorelibrary.NetworkHost;
 
 import jcifs.netbios.UdpDiscovery;
 
@@ -108,6 +112,13 @@ public class SambaDiscovery implements InternalDiscoveryListener {
     private List<InternalDiscovery> mInternalDiscoveries = new CopyOnWriteArrayList<>();
 
     /**
+     * Discoveries whose results belong to the current scan. Unlike mInternalDiscoveries they stay
+     * after their timeout, until the next start() or abort(), so that late results are kept but
+     * those of an older scan are not. Guarded by this, like onShareFound().
+     */
+    private final Set<InternalDiscovery> mCurrentScan = new HashSet<>();
+
+    /**
      * true if user aborted the discovery
      */
     private volatile boolean mIsAborted = false;
@@ -165,10 +176,15 @@ public class SambaDiscovery implements InternalDiscoveryListener {
      * @param shareName
      */
     @Override
-    synchronized public void onShareFound(String workgroupName, String shareName, String shareAddress) {
+    synchronized public void onShareFound(InternalDiscovery source, String workgroupName, String shareName, String shareAddress) {
         if (log.isDebugEnabled()) log.debug("onShareFound {} \"{}\" {}", workgroupName, shareName, shareAddress);
+        if (!mCurrentScan.contains(source)) {
+            if (log.isDebugEnabled()) log.debug("onShareFound: dropping result of an aborted or previous scan {} {}", shareName, shareAddress);
+            return;
+        }
         if (shareAddress != null) {
-            String shareIP = Uri.parse(shareAddress).getHost();
+            // bare host: android.net.Uri.getHost() truncates IPv6 literals up to Android 9
+            String shareIP = NetworkHost.host(Uri.parse(shareAddress));
             // take into account when sharename is an ip
             registerShareNameIP(((shareName.isEmpty()) ? shareIP : shareName), shareIP);
             if (log.isTraceEnabled()) log.trace("onShareFound: shareNameResolver hastable {}", dumpShareNameResolver());
@@ -327,7 +343,8 @@ public class SambaDiscovery implements InternalDiscoveryListener {
         });
 
         final String ipAddress = initIpAddress();
-        if (ipAddress == null) {
+        List<InternalDiscovery> discoveries = createDiscoveries(ipAddress);
+        if (discoveries == null) {
             // Tell the listener about the error
             this.getmUiHandler().post(new Runnable() {
                 public void run() {
@@ -343,21 +360,42 @@ public class SambaDiscovery implements InternalDiscoveryListener {
         mLastListenerUpdate = SystemClock.elapsedRealtime();
         mThereIsAnUpdate = false;
 
-        // Init the TCP and UDP discoveries
-        if (! PreferenceManager.getDefaultSharedPreferences(mContext).getBoolean("pref_smb_disable_udp_discovery", false))
-            mInternalDiscoveries.add(new UdpDiscovery(this, ipAddress, mSocketReadDurationMs));
-        if (ENABLE_MDNS_DISCOVERY &&
-                ! PreferenceManager.getDefaultSharedPreferences(mContext).getBoolean("pref_smb_disable_mdns_discovery", false))
-            mInternalDiscoveries.add(new MdnsDiscovery(this, mContext, mSocketReadDurationMs));
-        //tcp is quicker than udp sometimes, but we only use it as fallback, so we delay it 1 sec
-        if (! PreferenceManager.getDefaultSharedPreferences(mContext).getBoolean("pref_smb_disable_tcp_discovery", false))
-            mInternalDiscoveries.add(new TcpDiscovery(this, ipAddress, mSocketReadDurationMs, 1000));
+        startDiscoveries(discoveries);
+        return true;
+    }
+
+    void startDiscoveries(List<InternalDiscovery> discoveries) {
+        synchronized (this) {
+            mCurrentScan.addAll(discoveries);
+        }
+        mInternalDiscoveries.addAll(discoveries);
         // Start all the discoveries
         if (log.isDebugEnabled()) log.debug("Start discovery");
         for (InternalDiscovery discovery : mInternalDiscoveries) {
             discovery.start();
         }
-        return true;
+    }
+
+    /**
+     * Discoveries to start, or null when none can run. The UDP and TCP probes need a local IPv4
+     * address; mDNS does not, so it still runs on an IPv6-only network.
+     */
+    List<InternalDiscovery> createDiscoveries(String ipAddress) {
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(mContext);
+        boolean mdns = ENABLE_MDNS_DISCOVERY && !prefs.getBoolean("pref_smb_disable_mdns_discovery", false);
+        if (ipAddress == null && !mdns) return null;
+        List<InternalDiscovery> discoveries = new ArrayList<>();
+        if (ipAddress == null) {
+            if (log.isDebugEnabled()) log.debug("createDiscoveries: no local IPv4 address, mDNS discovery only");
+        } else if (!prefs.getBoolean("pref_smb_disable_udp_discovery", false)) {
+            discoveries.add(new UdpDiscovery(this, ipAddress, mSocketReadDurationMs));
+        }
+        if (mdns)
+            discoveries.add(new MdnsDiscovery(this, mContext, mSocketReadDurationMs, ipAddress != null));
+        //tcp is quicker than udp sometimes, but we only use it as fallback, so we delay it 1 sec
+        if (ipAddress != null && !prefs.getBoolean("pref_smb_disable_tcp_discovery", false))
+            discoveries.add(new TcpDiscovery(this, ipAddress, mSocketReadDurationMs, 1000));
+        return discoveries;
     }
 
     /**
@@ -371,6 +409,9 @@ public class SambaDiscovery implements InternalDiscoveryListener {
 
         if (log.isDebugEnabled()) log.debug("Start UDP only discovery");
         UdpDiscovery udpDiscovery = new UdpDiscovery(this, ipAddress, socketReadDurationMs);
+        synchronized (this) {
+            mCurrentScan.add(udpDiscovery);
+        }
         mInternalDiscoveries.add(udpDiscovery); // this list will probably not be used in "blocking" mode be better be consistant
         udpDiscovery.run_blocking(); // running in the current thread
         if (log.isDebugEnabled()) log.debug("UDP only discovery finished");
@@ -382,6 +423,11 @@ public class SambaDiscovery implements InternalDiscoveryListener {
      */
     public void abort() {
         mIsAborted = true;
+        // under the onShareFound() lock: once this returns, no result of this scan is published
+        synchronized (this) {
+            mCurrentScan.clear();
+        }
+        // discoveries are aborted outside the lock: they may call back into this object
         // use iterator and copy to avoid ConcurrentModificationException
         List<InternalDiscovery> copyInternalDiscovery = new CopyOnWriteArrayList<>(mInternalDiscoveries);
         Iterator<InternalDiscovery> iterator = copyInternalDiscovery.iterator();

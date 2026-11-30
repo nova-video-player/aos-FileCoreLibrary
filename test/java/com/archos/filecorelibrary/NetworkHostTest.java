@@ -78,13 +78,44 @@ public class NetworkHostTest {
     }
 
     @Test
+    public void replacesBareOrBracketedLeadingHost() {
+        assertEquals("NAS/share", NetworkHost.replaceLeadingHost("10.0.0.1/share", "10.0.0.1", "NAS"));
+        assertEquals("NAS/share", NetworkHost.replaceLeadingHost("[2001:db8::5]/share", "2001:db8::5", "NAS"));
+        assertEquals("NAS", NetworkHost.replaceLeadingHost("2001:db8::5", "2001:db8::5", "NAS"));
+        assertEquals("other/share", NetworkHost.replaceLeadingHost("other/share", "2001:db8::5", "NAS"));
+    }
+
+    @Test
+    public void recognizesScopedIPv6InUri() {
+        assertTrue(NetworkHost.isScopedIPv6Uri("webdav://[fe80::1%25wlan0]/Movies/"));
+        assertTrue(NetworkHost.isScopedIPv6Uri("smb://user@[fe80::1%25wlan0]:445/share/"));
+        assertFalse(NetworkHost.isScopedIPv6Uri("webdav://[fd00::5]/Movies/"));
+        assertFalse(NetworkHost.isScopedIPv6Uri("smb://nas/[fe80::1%25wlan0]/"));
+        assertFalse(NetworkHost.isScopedIPv6Uri("smb://"));
+        assertFalse(NetworkHost.isScopedIPv6Uri(null));
+    }
+
+    @Test
+    public void recognizesScopedIPv6() {
+        String[] scoped = {"fe80::1%wlan0", "fe80::1%3", "[fe80::1%25wlan0]", " fe80::1%wlan0 "};
+        for (String host : scoped) {
+            assertTrue(host, NetworkHost.isScopedIPv6(host));
+            assertFalse(host, NetworkHost.isValid(host));
+        }
+        String[] other = {"fe80::1", "[::1]", "nas%1", "fe80::1%", "%wlan0", "1::2::3%wlan0", null};
+        for (String host : other) assertFalse(String.valueOf(host), NetworkHost.isScopedIPv6(host));
+    }
+
+    @Test
     public void validatesHosts() {
         String[] valid = {"::1", "[::1]", "200:db8::1", "[200:db8::1]", "::1:2:3:4:5:6:7",
                 "1:2:3:4:5:6:7::", "::ffff:192.0.2.1", "[::ffff:192.0.2.1]", "192.168.0.1",
-                "nas.lan", "media.example.com", "NAS-01", "my-media-server"};
+                "nas.lan", "media.example.com", "NAS-01", "my-media-server", "my-media-server1",
+                "synology-ds920plus", "xxx.website", "-nas-", "a23456789012345678901234567890123456789012345678901234567890123"};
         for (String host : valid) assertTrue(host, NetworkHost.isValid(host));
         String[] invalid = {"fe80::1%wlan0", "[fe80::1%25wlan0]", "1::2::3", "1:2:3:4:5:6:7:8:9",
-                "[::1", "::1]", "[nas.lan]", "12345::1", "::g", "256.1.1.1", "", "my-media-server1"};
+                "[::1", "::1]", "[nas.lan]", "12345::1", "::g", "256.1.1.1", "", "nas_1", "-long-media-server-",
+                "a234567890123456789012345678901234567890123456789012345678901234"};
         for (String host : invalid) assertFalse(host, NetworkHost.isValid(host));
     }
 

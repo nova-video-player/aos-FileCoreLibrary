@@ -22,8 +22,10 @@ public interface InternalDiscoveryListener {
 
     /**
      * To be called each time a server is found
+     * @param source the discovery that found it: results of a scan that was aborted or replaced
+     *               by a newer one are ignored
      */
-    void onShareFound(String workgroupName, String shareName, String shareAddress);
+    void onShareFound(InternalDiscovery source, String workgroupName, String shareName, String shareAddress);
 
     /**
      * To be called when a discovery is done (i.e. nothing "running" anymore)

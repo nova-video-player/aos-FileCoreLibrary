@@ -36,7 +36,11 @@ public final class NetworkHost {
     // alphabetic TLD; 255 chars max.
     private static final Pattern FQDN_PATTERN =
             Pattern.compile("^(?=.{1,255}$)((?!-)[A-Za-z0-9-]{1,63}(?<!-)\\.)+[A-Za-z]{2,63}$");
-    // NetBIOS server name: single label, 15 chars max.
+    // Single-label name resolved by local DNS or mDNS, same label rules as FQDN_PATTERN. Not
+    // limited to the 15 chars of a NetBIOS name: servers of every protocol, SMB included, can be
+    // reached through DNS.
+    private static final Pattern SINGLE_LABEL_PATTERN = Pattern.compile("^(?!-)[A-Za-z0-9-]{1,63}(?<!-)$");
+    // NetBIOS server name: single label, 15 chars max, also accepted with a leading or trailing '-'.
     private static final Pattern SMB_SERVER_PATTERN = Pattern.compile("^[A-Za-z0-9-]{1,15}$");
 
     /** Result of an authority parse: user info (encoded, may be null), bare host and port (-1 if absent). */
@@ -60,7 +64,30 @@ public final class NetworkHost {
         if (host.isEmpty()) return false;
         if (host.startsWith("[") || host.endsWith("]")) return canonicalIPv6(stripBrackets(host)) != null;
         return canonicalIPv6(host) != null || isIPv4(host)
-                || FQDN_PATTERN.matcher(host).matches() || SMB_SERVER_PATTERN.matcher(host).matches();
+                || FQDN_PATTERN.matcher(host).matches() || SINGLE_LABEL_PATTERN.matcher(host).matches()
+                || SMB_SERVER_PATTERN.matcher(host).matches();
+    }
+
+    /**
+     * True for an IPv6 address with a zone ID ("fe80::1%wlan0", "[fe80::1%25wlan0]"), which
+     * isValid() rejects: it lets the UI explain why instead of reporting a malformed host.
+     */
+    public static boolean isScopedIPv6(String host) {
+        if (host == null) return false;
+        String bare = stripBrackets(host.trim());
+        int zone = bare.indexOf('%');
+        return zone > 0 && zone < bare.length() - 1 && canonicalIPv6(bare.substring(0, zone)) != null;
+    }
+
+    /** True when the authority of a URI string holds a bracketed IPv6 address with a zone ID. */
+    public static boolean isScopedIPv6Uri(String uriString) {
+        if (uriString == null) return false;
+        int[] span = authoritySpan(uriString.trim());
+        if (span == null) return false;
+        String authority = uriString.trim().substring(span[0], span[1]);
+        int open = authority.indexOf('[', authority.lastIndexOf('@') + 1);
+        int close = authority.indexOf(']', open + 1);
+        return open >= 0 && close > open && isScopedIPv6(authority.substring(open, close + 1));
     }
 
     public static boolean isIPv6(String host) {
@@ -185,11 +212,14 @@ public final class NetworkHost {
                 + uriString.substring(span[1]);
     }
 
-    /** Replaces a leading host segment of a name such as {@code "10.0.0.1/"}. */
+    /** Replaces a leading host segment of a name such as {@code "10.0.0.1/"} or {@code "[::1]/"}. */
     public static String replaceLeadingHost(String name, String from, String to) {
         if (name == null || from == null || to == null || from.isEmpty()) return name;
-        if (name.equals(from)) return to;
-        if (name.startsWith(from + "/")) return to + name.substring(from.length());
+        String bracketed = forUri(from);
+        for (String spelling : bracketed.equals(from) ? new String[]{from} : new String[]{from, bracketed}) {
+            if (name.equals(spelling)) return to;
+            if (name.startsWith(spelling + "/")) return to + name.substring(spelling.length());
+        }
         return name;
     }
 

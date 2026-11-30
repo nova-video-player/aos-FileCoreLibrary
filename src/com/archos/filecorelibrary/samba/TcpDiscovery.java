@@ -160,7 +160,7 @@ public class TcpDiscovery implements InternalDiscovery {
                         final String ip = netRange.concat(String.valueOf(ipNumber));
                         final String shareAddress = "smb://" + ip + '/';
                         if (log.isDebugEnabled()) log.debug("found share at {}", ip);
-                        mListener.onShareFound(Workgroup.NOGROUP, "", shareAddress); // TCP discovery does not give the share name
+                        mListener.onShareFound(TcpDiscovery.this, Workgroup.NOGROUP, "", shareAddress); // TCP discovery does not give the share name
                     }
                 }
             }

@@ -253,7 +253,7 @@ public class UdpDiscovery implements InternalDiscovery {
                         final String shareAddress = "smb://" + remoteAddr.getHostAddress() + '/';
 
                         if (log.isTraceEnabled()) log.trace("found share {} at {}", shareName, shareAddress);
-                        mListener.onShareFound(workgroupName, shareName, shareAddress);
+                        mListener.onShareFound(UdpDiscovery.this, workgroupName, shareName, shareAddress);
 
                         // Update the JCIFS cache
                         addShareHostToCache(shareName, remoteAddr);
