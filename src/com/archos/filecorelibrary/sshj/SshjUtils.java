@@ -28,9 +28,9 @@ import androidx.preference.PreferenceManager;
 import com.archos.filecorelibrary.AuthenticationException;
 import com.archos.filecorelibrary.samba.NetworkCredentialsDatabase;
 
-import net.schmizz.sshj.AndroidConfig;
 import net.schmizz.sshj.DefaultConfig;
 import net.schmizz.sshj.SSHClient;
+import net.schmizz.sshj.SecurityProfile;
 import net.schmizz.sshj.connection.ConnectionException;
 import net.schmizz.sshj.sftp.SFTPClient;
 import net.schmizz.sshj.transport.verification.PromiscuousVerifier;
@@ -100,7 +100,7 @@ public class SshjUtils {
                     catch (IOException e) { log.debug("Unable to close stale SSH connection", e); }
                 }
                 if (log.isTraceEnabled()) log.trace("getSshClient: sshClient is null or not connected for {}, connecting to {}", uri, server);
-                DefaultConfig sshjConfig = new DefaultConfig();
+                DefaultConfig sshjConfig = new DefaultConfig(SecurityProfile.LEGACY);
                 sshClient = new SSHClient(sshjConfig);
                 sshClient.addHostKeyVerifier(new PromiscuousVerifier());
                 try {
