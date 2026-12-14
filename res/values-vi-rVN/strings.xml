@@ -97,8 +97,8 @@
     <string name="deleting">Đang xóa</string>
     <string name="deleting_many">%1$d/%2$d tệp đã bị xóa</string>
     <string name="deleting_one">Xóa một tệp</string>
-    <string name="copying">Đang sao chép %s&#8230;</string>
-    <string name="moving">Đang di chuyển %s&#8230;</string>
+    <string name="copying">Đang sao chép&#8230;</string>
+    <string name="moving">Đang di chuyển&#8230;</string>
     <string name="open_file">Mở tệp</string>
     <string name="open_file_after_download">Mở tệp sau khi sao chép hoàn tất</string>
     <string name="pasting_copy_one">Đang sao chép một tệp (%1$s/%2$s)</string>

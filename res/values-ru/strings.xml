@@ -97,7 +97,7 @@
     <string name="deleting">Удаление</string>
     <string name="deleting_many">%1$d/%2$d удаленных файлов</string>
     <string name="deleting_one">Удаление одного файла</string>
-    <string name="copying">Копирование %s&#8230;</string>
+    <string name="copying">Копирование&#8230;</string>
     <string name="moving">Перемещение&#8230;</string>
     <string name="open_file">Открыть файл</string>
     <string name="open_file_after_download">Открыть файл после завершения копирования</string>

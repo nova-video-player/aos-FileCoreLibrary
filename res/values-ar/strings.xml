@@ -21,7 +21,7 @@
     <string name="network_shared_folders">المجلدات المشاركة على الشبكة (SMB)</string>
     <!-- Archos file manager core -->
     <string name="file_copy_pattern">نسخ</string>
-    <string name="fast_scroll_numeric_alphabet"> 0123456789 أ ب ت ث ج ح خ د ذ ر ز س ش ص ض ط ظ ع غ ف ق ك ل م ن ه و ي</string>
+    <string name="fast_scroll_numeric_alphabet">\u00200123456789أبتثجحخدذرزسشصضطظعغفقكلمنهوي</string>
     <!-- Samba share settings -->
     <string name="samba_settings_title">إعدادات المجلدات المشتركة</string>
     <string name="samba_settings_summary">حدد اسم المستخدم و كلمة السر للوصول للمجلدات المشتركة على الشبكة</string>

@@ -21,7 +21,7 @@
     <string name="network_shared_folders">Pastas compartilhadas (SMB)</string>
     <!-- Archos file manager core -->
     <string name="file_copy_pattern">copiar</string>
-    <string name="fast_scroll_numeric_alphabet">0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ</string>
+    <string name="fast_scroll_numeric_alphabet">\u00200123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ</string>
     <!-- Samba share settings -->
     <string name="samba_settings_title">Configurações de pastas compartilhadas</string>
     <string name="samba_settings_summary">Configure nomes de usuário e senhas para acessar pastas compartilhadas na sua rede privada.</string>

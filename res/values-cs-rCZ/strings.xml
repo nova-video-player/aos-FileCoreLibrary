@@ -97,7 +97,7 @@
     <string name="deleting">Odstraňování</string>
     <string name="deleting_many">%1$d/%2$d odstraněných souborů</string>
     <string name="deleting_one">Odstranění souboru</string>
-    <string name="copying">Kopírování %s&#8230;</string>
+    <string name="copying">Kopírování&#8230;</string>
     <string name="moving">Přesouvání&#8230;</string>
     <string name="open_file">Otevřít soubor</string>
     <string name="open_file_after_download">Otevřít soubor po dokopírování</string>

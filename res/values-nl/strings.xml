@@ -97,7 +97,7 @@
     <string name="deleting">Verwijderen</string>
     <string name="deleting_many">%1$d/%2$d verwijderde bestanden</string>
     <string name="deleting_one">Eén bestand verwijderen</string>
-    <string name="copying">Kopiëren %s&#8230;</string>
+    <string name="copying">Kopiëren&#8230;</string>
     <string name="moving">Verplaatsen&#8230;</string>
     <string name="open_file">Open Bestand</string>
     <string name="open_file_after_download">Open bestand na het kopiëren</string>

@@ -212,12 +212,12 @@
     <string name="zip_compress_action">Συμπίεση σε αρχείο ZIP</string>
     <string name="zip_extracting_message">Εξαγωγή αρχείων από αρχείο ZIP</string>
     <string name="zip_compressing_message">Συμπίεση αρχείων σε αρχείο ZIP</string>
-    <string name="zip_compressing_many">Συμπιεσμένα αρχεία</string>
+    <string name="zip_compressing_many">Συμπιεσμένα αρχεία: %1$d/%2$d</string>
     <string name="zip_compressing_one">Συμπίεση ενός αρχείου</string>
     <string name="zip_compressing_success">Επιτυχής συμπίεση</string>
     <string name="zip_compressing_canceled">Η συμπίεση ακυρώθηκε</string>
-    <string name="zip_extracting_many">Εξαχθέντα αρχεία</string>
-    <string name="zip_extracting_one">Εξαγωγή ενός αρχείου</string>
+    <string name="zip_extracting_many">Εξαχθέντα αρχεία: %1$d/%2$d</string>
+    <string name="zip_extracting_one">Εξαγωγή ενός αρχείου (%1$s/%2$s)</string>
     <string name="zip_extract_error_message">Παρουσιάστηκε σφάλμα κατά την εξαγωγή του αρχείου σας. Ίσως το αρχείο είναι κατεστραμμένο ή ο ελεύθερος χώρος αποθήκευσης στο δίσκο δεν είναι αρκετός.</string>
     <string name="zip_extract_canceled">Η εξαγωγή ακυρώθηκε</string>
     <string name="zip_compress_error_message">Παρουσιάστηκε σφάλμα κατά τη δημιουργία του αρχείου σας. Ίσως ο ελεύθερος χώρος αποθήκευσης του δίσκου δεν είναι αρκετός.</string>

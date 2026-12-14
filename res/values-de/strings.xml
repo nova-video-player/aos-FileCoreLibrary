@@ -21,7 +21,7 @@
     <string name="network_shared_folders">Netzwerkfreigaben (SMB)</string>
     <!-- Archos file manager core -->
     <string name="file_copy_pattern">Kopie</string>
-    <string name="fast_scroll_numeric_alphabet">0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ</string>
+    <string name="fast_scroll_numeric_alphabet">\u00200123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ</string>
     <!-- Samba share settings -->
     <string name="samba_settings_title">Einstellungen Netzwerkfreigaben</string>
     <string name="samba_settings_summary">Einrichten von Benutzername und Passwörtern für den Zugriff auf freigegebene Ordner in Ihrem privaten Netzwerk</string>

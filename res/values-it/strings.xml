@@ -21,7 +21,7 @@
     <string name="network_shared_folders">Cartelle condivise (SMB)</string>
     <!-- Archos file manager core -->
     <string name="file_copy_pattern">copia</string>
-    <string name="fast_scroll_numeric_alphabet"> 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ</string>
+    <string name="fast_scroll_numeric_alphabet">\u00200123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ</string>
     <!-- Samba share settings -->
     <string name="samba_settings_title">Impostazioni cartelle condivise</string>
     <string name="samba_settings_summary">Configura username e password per accedere alle cartelle condivise sulla rete privata</string>
@@ -97,7 +97,7 @@
     <string name="deleting">Eliminazione&#8230;</string>
     <string name="deleting_many">%1$d/%2$d file cancellati</string>
     <string name="deleting_one">Eliminazione di un file</string>
-    <string name="copying">Copia%s&#8230;</string>
+    <string name="copying">Copia&#8230;</string>
     <string name="moving">Sposta&#8230;</string>
     <string name="open_file">Apri un file</string>
     <string name="open_file_after_download">Apri il file una volta che è stato copiato</string>
