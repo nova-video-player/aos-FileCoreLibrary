@@ -245,23 +245,34 @@ public class FileUtils {
         Cursor cursor = null;
 
         String[] proj = { MediaStore.Video.Media.DATA };
-        cursor = context.getContentResolver().query(contentUri,  proj, null, null, null);
-        if(cursor==null)
-            return contentUri;
-        int column_index = cursor.getColumnIndex(MediaStore.Video.Media.DATA);
-        cursor.moveToFirst();
-        if(cursor.getCount()==0
-                ||column_index<0||cursor.getString(column_index)==null) {
-            cursor.close();
-            return contentUri;
-        }
-        String uri = cursor.getString(column_index);
-        Uri parsed = Uri.parse(uri);
-        cursor.close();
-        if (parsed.getPath() != null)
-            if(!(new File(parsed.getPath()).canRead())) // if not openable do not try
+        try {
+            cursor = context.getContentResolver().query(contentUri,  proj, null, null, null);
+            if(cursor==null)
                 return contentUri;
-        return parsed;
+            int column_index = cursor.getColumnIndex(MediaStore.Video.Media.DATA);
+            cursor.moveToFirst();
+            if(cursor.getCount()==0
+                    ||column_index<0||cursor.getString(column_index)==null) {
+                return contentUri;
+            }
+            String uri = cursor.getString(column_index);
+            Uri parsed = Uri.parse(uri);
+            if (parsed.getPath() != null)
+                if(!(new File(parsed.getPath()).canRead())) // if not openable do not try
+                    return contentUri;
+            return parsed;
+        } catch (SecurityException | IllegalArgumentException e) {
+            // The authority may belong to a third-party app whose ContentProvider is not exported
+            // (e.g. a bundled TV file manager) or otherwise denies cross-process access, so the
+            // query throws instead of resolving. This lookup is best-effort: keep the original
+            // content:// URI rather than letting the exception escape into the caller (and, from
+            // the PLAYER_SERVICE_STARTED broadcast receiver, crash the whole app).
+            log.warn("getRealUriFromVideoURI: cannot resolve {} ({}); keeping content uri", contentUri, e.getMessage());
+            return contentUri;
+        } finally {
+            if (cursor != null)
+                cursor.close();
+        }
     }
 
     public static Uri getContentUriFromFileURI(Context context, Uri dataUri) {
