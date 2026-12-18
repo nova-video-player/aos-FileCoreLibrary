@@ -267,7 +267,8 @@ public class FileUtils {
             // query throws instead of resolving. This lookup is best-effort: keep the original
             // content:// URI rather than letting the exception escape into the caller (and, from
             // the PLAYER_SERVICE_STARTED broadcast receiver, crash the whole app).
-            log.warn("getRealUriFromVideoURI: cannot resolve {} ({}); keeping content uri", contentUri, e.getMessage());
+            log.warn("getRealUriFromVideoURI: cannot resolve authority={} ({}); keeping content uri",
+                    contentUri.getAuthority(), e.getClass().getSimpleName());
             return contentUri;
         } finally {
             if (cursor != null)
