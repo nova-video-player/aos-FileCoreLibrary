@@ -185,7 +185,7 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.18.1'
     testImplementation 'androidx.test:core:1.7.0'
-    testImplementation 'ch.qos.logback:logback-classic:1.6.8'
+    testImplementation 'ch.qos.logback:logback-classic:1.6.10'
     testImplementation 'com.squareup.okhttp3:mockwebserver:5.5.1'
     testImplementation 'com.squareup.okhttp3:okhttp-tls:5.5.1'
 
