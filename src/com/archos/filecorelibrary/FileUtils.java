@@ -205,6 +205,20 @@ public class FileUtils {
         return stripExtensionFromName(name);
     }
 
+    /** Keep in sync with AVOS subtitle_get_files. A shared prefix alone can be another episode. */
+    public static boolean matchesSubtitleStem(String name, String stem) {
+        if (stem == null || stem.isEmpty() || name == null || !name.startsWith(stem)) return false;
+        int end = stem.length();
+        if (name.length() <= end || name.lastIndexOf('.') < end) return false;
+        char separator = name.charAt(end);
+        if (separator == '.' || separator == '[' || separator == '(') return true;
+        if (separator != ' ' && separator != '-' && separator != '_') return false;
+        // Allow "Film English" and "Film - English", but not "Film 2".
+        int label = end + 1;
+        while (label < name.length() && name.charAt(label) == ' ') label++;
+        return label < name.length() && !Character.isDigit(name.charAt(label));
+    }
+
     public static String stripExtensionFromName(String name){
         if (name != null) {
             int dotPos = name.lastIndexOf('.');

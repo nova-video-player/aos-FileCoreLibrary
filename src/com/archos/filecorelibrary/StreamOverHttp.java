@@ -42,7 +42,6 @@ import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -211,7 +210,7 @@ public class StreamOverHttp {
 		if(metaFile2List!=null)
 			for (MetaFile2 item : metaFile2List){
 				name = item.getName();
-				if (!name.startsWith(filenameWithoutExtension) || name.lastIndexOf('.') == -1)
+				if (item.isDirectory() || !FileUtils.matchesSubtitleStem(name, filenameWithoutExtension))
 					continue;
 				extension = item.getExtension();
 				if (subtitlesExtensions.contains(extension))
@@ -442,7 +441,7 @@ public class StreamOverHttp {
 					throw new RequestException(HTTP_416, "Multiple ranges unsupported");
 				requestHeaders.setProperty(name, lines[i].substring(colon + 1).trim());
 			}
-			return Uri.decode(request[1]);
+			return request[1]; // FileUtils.getName decodes the final segment once.
 		}
 
 		private void resolveRange() throws IOException {
@@ -467,6 +466,26 @@ public class StreamOverHttp {
 			partialResponse = true;
 		}
 
+		// Some players request movie.srt for movie.en.srt. Only a bare request
+		// can use this fallback, and only if there is exactly one candidate.
+		private MetaFile2 resolveSubtitle(String name, String extension) throws Exception {
+			String stem = FileUtils.stripExtensionFromName(mName);
+			MetaFile2 fallback = null;
+			boolean ambiguous = false;
+			if (FileUtils.matchesSubtitleStem(name, stem)) {
+				boolean bare = name.equalsIgnoreCase(stem + "." + extension);
+				for (MetaFile2 sub : getSubtitleList(mUri)) {
+					if (name.equals(sub.getName())) return sub;
+					if (bare && extension.equalsIgnoreCase(sub.getExtension())) {
+						if (fallback != null) ambiguous = true;
+						fallback = sub;
+					}
+				}
+			}
+			if (fallback != null && !ambiguous) return fallback;
+			throw new RequestException("404 Not Found", "Subtitle unavailable");
+		}
+
 		private void openInputStream() throws Exception {
 			String path = readRequest();
 			prepareUpstream(mUri);
@@ -487,24 +506,6 @@ public class StreamOverHttp {
 			 */
 
 			MetaFile2 metaFile2=null;
-			MetaFile2 subFallback = null;
-			/*
-				Players such as mx player will look for subs having the exact same name as video file.
-				But with AVP, when we download a sub file, its name is like *.eng.srt
-				an easy hack is to send any sub with the asked extension when no sub with the exact same name has been found:
-				if we have :
-				name.srt
-				name.eng.srt
-
-				send name.srt
-
-				if it ask for
-				name.srt
-				but we only have
-				name.eng.srt
-				send
-				name.eng.srt
-			 */
 			if(path!=null){
 				String name = FileUtils.getName(Uri.parse(path));
 				if(mPosterLocalUri!=null&&name!=null&&name.equals(FileUtils.getName(mPosterLocalUri))){//if asking for poster
@@ -513,22 +514,11 @@ public class StreamOverHttp {
 						prepareUpstream(mPosterLocalUri);
 						metaFile2 = getMetaFile(mPosterLocalUri);
 					}
-				} else {
-					if (!mName.equals(name)) {
-						List<MetaFile2> subs = getSubtitleList(mUri);
-						String extension = MimeUtils.getExtension(path);
-						for (MetaFile2 sub : subs) {
-							if (sub.getName().equals(name)) {
-								metaFile2 = sub;
-								break;
-							}
-							if (sub.getExtension().equals(extension))
-								subFallback = sub;
-						}
-						if (metaFile2 == null)
-							metaFile2 = subFallback;
-						if (metaFile2 != null)
-							canSeek = false;
+				} else if (!mName.equals(name)) {
+					String extension = MimeUtils.getExtension(name);
+					if (Arrays.asList(SUBTITLES_ARRAY).contains(extension)) {
+						metaFile2 = resolveSubtitle(name, extension);
+						canSeek = false;
 					}
 				}
 			}
@@ -641,19 +631,8 @@ public class StreamOverHttp {
 	}
 
 	public Uri getEncodedUri(String fileName){
-		int port = serverSocket.getLocalPort();
-		String url = "http://localhost:"+port;
-		if(fileName!=null) {
-			try {
-				// URL encode the filename to handle spaces and special characters
-				String encodedFileName = URLEncoder.encode(fileName, StandardCharsets.UTF_8.toString());
-				url += '/'+encodedFileName;
-			} catch (Exception e) {
-				log.warn("Failed to URL encode filename: {}, using original", fileName, e);
-				url += '/'+fileName;
-			}
-		}
-		return Uri.parse(url);
+		Uri base = getUri(null);
+		return fileName == null ? base : base.buildUpon().appendPath(fileName).build();
 	}
 
     /** Diagnostic cleanup barrier, including asynchronous backend close tasks. */

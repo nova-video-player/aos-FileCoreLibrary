@@ -244,6 +244,53 @@ public class StreamOverHttpBufferTest {
         }
     }
 
+    @Test
+    public void subtitleRequestsDecodeOnceAndNeverFallThroughToVideo() throws Exception {
+        ArchosUtils.setGlobalContext(ApplicationProvider.getApplicationContext());
+        String stem = "Film 1+%20";
+        File file = temporaryFolder.newFile(stem + ".mkv");
+        Files.write(file.toPath(), new byte[]{9});
+        Files.write(temporaryFolder.newFile(stem + ".en.srt").toPath(), new byte[]{1});
+        Files.write(temporaryFolder.newFile(stem + ".fr.srt").toPath(), new byte[]{2});
+        StreamOverHttp proxy = new StreamOverHttp(new JavaFile2(file), "video/x-matroska");
+        try {
+            assertEquals("/Film%201%2B%2520.mkv", proxy.getEncodedUri(file.getName()).getEncodedPath());
+            assertHttpResponse(proxy, stem + ".en.srt", null, 200, new byte[]{1}, null);
+            assertMissing(proxy, stem + ".srt");
+            assertMissing(proxy, stem + ".de.srt");
+            assertMissing(proxy, stem + ".ass");
+            assertMissing(proxy, "Film 1+ .srt");
+        } finally {
+            proxy.close();
+        }
+    }
+
+    @Test
+    public void bareSubtitleRequestCanUseOneMatchingLanguageOnly() throws Exception {
+        ArchosUtils.setGlobalContext(ApplicationProvider.getApplicationContext());
+        File file = temporaryFolder.newFile("Film 1.mkv");
+        Files.write(temporaryFolder.newFile("Film 1.en.srt").toPath(), new byte[]{1});
+        Files.write(temporaryFolder.newFile("Film 10.srt").toPath(), new byte[]{2});
+        StreamOverHttp proxy = new StreamOverHttp(new JavaFile2(file), "video/x-matroska");
+        try {
+            assertHttpResponse(proxy, "Film 1.srt", null, 200, new byte[]{1}, null);
+            assertMissing(proxy, "Film 10.srt");
+            assertMissing(proxy, "Film 1.fr.srt");
+        } finally {
+            proxy.close();
+        }
+    }
+
+    private static void assertMissing(StreamOverHttp proxy, String name) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(proxy.getEncodedUri(name).toString()).openConnection();
+        connection.setReadTimeout(5000);
+        try {
+            assertEquals(name, 404, connection.getResponseCode());
+        } finally {
+            connection.disconnect();
+        }
+    }
+
     private static void assertHttpResponse(StreamOverHttp proxy, String name, String range,
             int status, byte[] expected, String contentRange) throws Exception {
         HttpURLConnection connection = (HttpURLConnection) new URL(proxy.getEncodedUri(name).toString()).openConnection();

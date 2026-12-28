@@ -13,9 +13,18 @@
 // limitations under the License.
 
 package com.archos.filecorelibrary;
+
+import androidx.test.core.app.ApplicationProvider;
+
+import org.junit.Before;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28)
-public class StreamOverHttpCancellationTest extends ProxyCancellationChecks { }
+public class StreamOverHttpCancellationTest extends ProxyCancellationChecks {
+    @Before
+    public void initializeNetwork() {
+        NetworkInitialization.start(ApplicationProvider.getApplicationContext());
+    }
+}
