@@ -1,18 +1,57 @@
+#### JNI entry points ####
+-keep class com.archos.filecorelibrary.ArchosFileChannel { *; }
+-keep class com.archos.filecorelibrary.samba.SambaDiscovery { *; }
+
 #### Project Internal Classes ####
--keep class com.archos.filecorelibrary.** { *; }
--keep class com.archos.environment.** { *; }
+# Preserve readable names for logcat/stack traces while allowing shrinking.
+-keepnames class com.archos.filecorelibrary.** { *; }
+-keepnames class com.archos.environment.** { *; }
 
 #### Network & Protocol Libraries ####
--keep class com.hierynomus.smbj.** { *; }
--keep class net.engio.mbassy.** { *; }
--keep class net.schmizz.sshj.** { *; }
+-keepnames class com.hierynomus.smbj.** { *; }
+-keepnames class net.engio.mbassy.** { *; }
+# MBassador discovers SMBJ cleanup callbacks and constructs the dispatcher by reflection.
+-keepclassmembers class com.hierynomus.smbj.** {
+    @net.engio.mbassy.listener.Handler <methods>;
+}
+-keep class net.engio.mbassy.dispatch.ReflectiveHandlerInvocation {
+    public <init>(net.engio.mbassy.subscription.SubscriptionContext);
+}
+-keepnames class net.schmizz.sshj.** { *; }
+# JSch resolves cipher/kex/hash classes by name from its config tables.
 -keep class com.jcraft.jsch.** { *; }
--keep class com.thegrizzlylabs.sardineandroid.** { *; }
--keep class org.simpleframework.xml.** { *; }
--keep class jcifs.** { *; }
+-keepnames class jcifs.** { *; }
 -dontwarn jcifs.**
+# sardine-android ships SimpleXML and model consumer rules.
+-keepnames class com.thegrizzlylabs.sardineandroid.** { *; }
 
 #### Security & Logging ####
--keep class org.bouncycastle.** { *; }
--keep class org.slf4j.** { *; }
--keep class ch.qos.logback.** { *; }
+# BouncyCastle's JCA provider loads Mappings and SPI classes by name; keep the
+# provider packages intact and let R8 shrink the rest to what they reference.
+-keepnames class org.bouncycastle.** { *; }
+-keep class org.bouncycastle.jce.provider.BouncyCastleProvider { *; }
+-keep class org.bouncycastle.jcajce.provider.** { *; }
+-keep class org.bouncycastle.jce.provider.** { *; }
+-keepnames class org.slf4j.** { *; }
+# SLF4J discovers the provider through META-INF/services.
+-keep class org.slf4j.impl.LoggerServiceProvider { *; }
+-keepnames class ch.qos.logback.** { *; }
+# Classes named in logback.xml/logback_full.xml and logback Joran defaults.
+-keep class ch.qos.logback.classic.android.LogcatAppender { *; }
+-keep class ch.qos.logback.classic.filter.LevelFilter { *; }
+-keep class ch.qos.logback.classic.Level { *; }
+-keep class ch.qos.logback.classic.PatternLayout { *; }
+-keep class ch.qos.logback.classic.encoder.PatternLayoutEncoder { *; }
+# Pattern keywords resolve converter classes by name at runtime.
+-keep class ch.qos.logback.classic.pattern.** { *; }
+-keep class ch.qos.logback.core.pattern.** { *; }
+-keep class ch.qos.logback.core.rolling.RollingFileAppender { *; }
+-keep class ch.qos.logback.core.rolling.TimeBasedRollingPolicy { *; }
+# FileNamePattern loads the rolling filename's %d converter by name.
+-keep class ch.qos.logback.core.rolling.helper.DateTokenConverter {
+    public <init>();
+}
+# Joran converts the XML totalSizeCap value via a reflective valueOf lookup.
+-keepclassmembers class ch.qos.logback.core.util.FileSize {
+    public static ch.qos.logback.core.util.FileSize valueOf(java.lang.String);
+}
