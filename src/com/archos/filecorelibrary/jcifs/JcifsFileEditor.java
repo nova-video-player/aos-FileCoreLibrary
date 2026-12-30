@@ -65,6 +65,14 @@ public class JcifsFileEditor extends FileEditor{
     }
 
     @Override
+    public long length() throws IOException {
+        // Use a fresh file handle so a failed listing lookup is not reused.
+        try (SmbFile file = getSmbFile(mUri).smbFile) {
+            return file.length();
+        }
+    }
+
+    @Override
     public InputStream getInputStream() throws IOException {
         return new SmbFileInputStream(getSmbFile(mUri).smbFile);
     }

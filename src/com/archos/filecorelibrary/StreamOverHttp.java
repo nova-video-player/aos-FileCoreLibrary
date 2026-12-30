@@ -540,9 +540,14 @@ public class StreamOverHttp {
 			if (mDiagnostics != null) mDiagnostics.backends.add(editor.getClass().getSimpleName());
 			upstreamBufferSize = upstreamBufferSize(editor, supersedableMediaRequest);
 			if (metaFile2 != null && metaFile2.length() > 0) length = metaFile2.length();
+			boolean jcifs = editor instanceof JcifsFileEditor;
 			try {
-				long editorLength = editor.length();
-				if (editorLength >= 0) length = editorLength;
+				// A failed SMB metadata lookup can leave a readable video with size zero.
+				// Query it once before resolving Range, only when we need a size.
+				if (!jcifs || length < 0) {
+					long editorLength = editor.length();
+					if (editorLength > 0 || (!jcifs && editorLength == 0)) length = editorLength;
+				}
 				if (length < 0 && editor instanceof ContentStorageFileEditor) {
 					try (Cursor cursor = ArchosUtils.getGlobalContext().getContentResolver().query(
 							target, new String[] { OpenableColumns.SIZE }, null, null, null)) {
@@ -562,7 +567,7 @@ public class StreamOverHttp {
 				publishInput(editor.getInputStream(requestedStart, readOptions()));
 				// HTTP/WebDAV editors may learn the total size only from opening
 				// their response. Keep range support when metadata did not know it.
-				if (length < 0) {
+				if (length < 0 && !jcifs) {
 					try { length = editor.length(); }
 					catch (Exception e) { log.debug("Stream length still unknown", e); }
 					if (length >= 0) {
