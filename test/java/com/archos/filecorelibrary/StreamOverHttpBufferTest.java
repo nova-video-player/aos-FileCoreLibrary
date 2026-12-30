@@ -37,8 +37,10 @@ import org.junit.rules.TemporaryFolder;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -156,6 +158,67 @@ public class StreamOverHttpBufferTest {
             }
             assertEquals(Integer.valueOf(refillSize), source.requests.get(0));
             if (!unknownLength) assertEquals(Integer.valueOf(317), source.requests.get(source.requests.size() - 1));
+        } finally {
+            connection.disconnect();
+            proxy.close();
+        }
+    }
+
+    @Test
+    public void missingJcifsSizeIsRecoveredBeforeSeeking() throws Exception {
+        checkJcifsSize(0, 1000, 206, 1);
+    }
+
+    @Test
+    public void knownJcifsSizeNeedsNoExtraQuery() throws Exception {
+        checkJcifsSize(1000, 0, 206, 0);
+    }
+
+    @Test
+    public void failedJcifsSizeLookupKeepsSequentialPlayback() throws Exception {
+        checkJcifsSize(0, -1, 200, 1);
+        checkJcifsSize(0, 0, 200, 1);
+    }
+
+    private void checkJcifsSize(long listedSize, long remoteSize, int expectedStatus, int expectedQueries)
+            throws Exception {
+        ArchosUtils.setGlobalContext(ApplicationProvider.getApplicationContext());
+        byte[] content = expected(1000);
+        int[] queries = {0};
+        MetaFile2 file = new JavaFile2(temporaryFolder.newFile()) {
+            @Override public Uri getUri() { return SMB_URI; }
+            @Override public String getName() { return "video.mkv"; }
+            @Override public long length() { return listedSize; }
+        };
+        StreamOverHttp proxy = new StreamOverHttp(file, "video/x-matroska", StreamOverHttp.ReadMode.PLAYBACK) {
+            @Override FileEditor getFileEditor(Uri uri) {
+                return new JcifsFileEditor(uri) {
+                    @Override public long length() throws IOException {
+                        queries[0]++;
+                        if (remoteSize < 0) throw new IOException("Size unavailable");
+                        return remoteSize;
+                    }
+
+                    @Override public InputStream getInputStream(long from) {
+                        return new ByteArrayInputStream(content, (int) from, content.length - (int) from);
+                    }
+                };
+            }
+        };
+        HttpURLConnection connection = (HttpURLConnection) new URL(proxy.getUri("video.mkv").toString()).openConnection();
+        connection.setRequestProperty("Range", "bytes=123-139");
+        connection.setConnectTimeout(5000);
+        connection.setReadTimeout(5000);
+        try {
+            assertEquals(expectedStatus, connection.getResponseCode());
+            boolean partial = expectedStatus == 206;
+            assertEquals(partial ? "bytes" : "none", connection.getHeaderField("Accept-Ranges"));
+            assertEquals(partial ? "bytes 123-139/1000" : null, connection.getHeaderField("Content-Range"));
+            assertEquals(partial ? 17 : -1, connection.getContentLength());
+            try (InputStream input = connection.getInputStream()) {
+                assertArrayEquals(partial ? Arrays.copyOfRange(content, 123, 140) : content, readAll(input));
+            }
+            assertEquals(expectedQueries, queries[0]);
         } finally {
             connection.disconnect();
             proxy.close();
