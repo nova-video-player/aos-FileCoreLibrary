@@ -41,6 +41,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.net.ServerSocket;
+import java.net.InetAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -104,6 +105,11 @@ public class StreamOverHttp {
 	public StreamOverHttp(MetaFile2 f, String forceMimeType, ReadMode readMode) throws IOException{
 		this(f.getUri(), f, forceMimeType, readMode, DEFAULT_UPSTREAM_BUFFER_SIZE, false);
 	}
+    public static StreamOverHttp forLocalPlayback(MetaFile2 file, String mime) throws IOException {
+        return new StreamOverHttp(file.getUri(), file, mime, ReadMode.PLAYBACK,
+                DEFAULT_UPSTREAM_BUFFER_SIZE, false, null, null, InetAddress.getByName("127.0.0.1"));
+    }
+
     public StreamOverHttp(final Uri uri, final String forceMimeType) throws IOException{
 		this(uri, forceMimeType, ReadMode.DEFAULT);
 	}
@@ -128,6 +134,13 @@ public class StreamOverHttp {
     private StreamOverHttp(Uri uri, MetaFile2 file, String forceMimeType, ReadMode readMode,
             int upstreamBufferSize, boolean explicitUpstreamBufferSize,
             ReadOptions diagnosticOptions, StreamDiagnostics diagnostics) throws IOException {
+        this(uri, file, forceMimeType, readMode, upstreamBufferSize, explicitUpstreamBufferSize,
+                diagnosticOptions, diagnostics, null);
+    }
+
+    private StreamOverHttp(Uri uri, MetaFile2 file, String forceMimeType, ReadMode readMode,
+            int upstreamBufferSize, boolean explicitUpstreamBufferSize,
+            ReadOptions diagnosticOptions, StreamDiagnostics diagnostics, InetAddress bindAddress) throws IOException {
         mDiagnosticOptions = diagnosticOptions;
         mDiagnostics = diagnostics;
 		if (upstreamBufferSize <= 0) throw new IllegalArgumentException("Upstream buffer size must be positive");
@@ -139,7 +152,7 @@ public class StreamOverHttp {
 		mUri = uri;
 		mName = file != null ? file.getName() : FileUtils.getName(uri);
         fileMimeType = forceMimeType!=null ? forceMimeType : "*/*";
-        serverSocket = new ServerSocket(0);
+        serverSocket = new ServerSocket(0, 0, bindAddress);
         mainThread = new Thread(new Runnable(){
             public void run(){
                 try {
@@ -624,7 +637,9 @@ public class StreamOverHttp {
 	 */
 	public Uri getUri(String fileName){
 		int port = serverSocket.getLocalPort();
-		String url = "http://localhost:"+port;
+		String host = serverSocket.getInetAddress().isLoopbackAddress()
+                ? serverSocket.getInetAddress().getHostAddress() : "localhost";
+		String url = "http://" + host + ":" + port;
 		if(fileName!=null)
 			url += '/'+fileName;
 		return Uri.parse(url);
