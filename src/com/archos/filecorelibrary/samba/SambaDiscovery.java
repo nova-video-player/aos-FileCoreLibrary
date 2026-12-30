@@ -35,7 +35,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import com.archos.filecorelibrary.NetworkHost;
 
-import jcifs.netbios.UdpDiscovery;
+import org.codelibs.jcifs.smb.netbios.UdpDiscovery;
 
 import android.annotation.TargetApi;
 import android.content.Context;

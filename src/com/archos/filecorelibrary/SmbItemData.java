@@ -16,7 +16,7 @@ package com.archos.filecorelibrary;
 
 import android.util.Log;
 
-import jcifs.smb.SmbFile;
+import org.codelibs.jcifs.smb.impl.SmbFile;
 
 public class SmbItemData implements Comparable<SmbItemData>{
     private final static String TAG = "SmbItemData";

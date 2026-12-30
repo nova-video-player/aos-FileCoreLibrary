@@ -36,7 +36,7 @@ import java.io.File;
 /**
  * Real-network speed test comparing the throughput of Nova's local httpproxy ({@link StreamOverHttp},
  * the same class {@code SmbProxy} uses to feed the player) across the remote-file implementations
- * Nova ships: jcifs-ng, smbj, sftp (jsch), sshj, webdav and webdavs.
+ * Nova ships: jcifs, smbj, sftp (jsch), sshj, webdav and webdavs.
  *
  * This is an opt-in diagnostic, not a real unit test: it talks to real servers and is skipped
  * unless a CSV of server URLs/credentials is supplied via a system property, since that data is
@@ -45,7 +45,7 @@ import java.io.File;
  * CSV format: one {@code url,user,password[,expectedBytes[,sha256]]} row per line (comma-separated, blank lines and lines
  * starting with '#' are ignored). The scheme of each url selects the implementation under test:
  * <pre>
- *   smb://host/share/path/file      -> jcifs-ng
+ *   smb://host/share/path/file      -> jcifs
  *   smbj://host/share/path/file     -> smbj
  *   sftp://host/path/file           -> sftp (jsch)
  *   sshj://host/path/file           -> sshj

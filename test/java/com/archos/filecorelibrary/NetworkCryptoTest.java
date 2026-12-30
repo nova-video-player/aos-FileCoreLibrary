@@ -10,7 +10,7 @@ import java.security.Security;
 
 import org.junit.Test;
 
-import jcifs.util.Crypto;
+import org.codelibs.jcifs.smb.util.Crypto;
 
 public class NetworkCryptoTest {
     @Test
