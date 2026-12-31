@@ -103,7 +103,7 @@ public class SmbjFileEditor extends FileEditor {
                         if (len == 0) return 0;
                         // Probe and seek requests often end after a single small read.
                         // Restore SMBJ prefetch once the reader stays at this offset.
-                        if (!options.conservative() && position - from >= 4 * 1024 * 1024) {
+                        if (!options.conservative() && position - from >= 256 * 1024) {
                             if (sequential == null) {
                                 sequential = file.getInputStream();
                                 if (sequential.skip(position) != position)
