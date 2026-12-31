@@ -31,13 +31,15 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 
 public class CopyCutEngine {
     private final Context mContext;
     private Handler mUiHandler;
     private CopyThread mCopyThread;
     private OperationEngineListener mListener;
-    private boolean mHasToStop;
+    private volatile boolean mHasToStop;
     private static final int MAX_COUNT = 32768;
     private String mFileCopyString;
     private String mFirstCopyPattern; // Full pattern for the first copy
@@ -101,6 +103,28 @@ public class CopyCutEngine {
         mHasToStop = true;
     }
 
+    /** Reserve a target before writing. Different seasons can each contain "01.mkv". */
+    String reserveCopyName(String name, Set<String> names) {
+        if (names.add(name)) return name;
+
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name;
+        String extension = dot > 0 ? name.substring(dot) : "";
+        // Keep the original basename when making a copy of an existing copy.
+        if (base.endsWith(mFirstCopyPattern)) {
+            base = base.substring(0, base.length() - mFirstCopyPattern.length());
+        } else if (base.endsWith(mCopyPatternRight)) {
+            int prefix = base.lastIndexOf(mCopyPatternLeft);
+            if (prefix >= 0) base = base.substring(0, prefix);
+        }
+
+        for (int index = 1; ; index++) {
+            String suffix = index == 1 ? mFirstCopyPattern : mCopyPatternLeft + index + mCopyPatternRight;
+            String candidate = base + suffix + extension;
+            if (names.add(candidate)) return candidate;
+        }
+    }
+
     public void setAllTargetFilesShouldStartWithString(String s) {
         mTargetFilePrefix = s;
     }
@@ -123,131 +147,6 @@ public class CopyCutEngine {
         private HashMap<MetaFile2, MetaFile2>children; // key : a child file, value : its parent
         private long mLastUpdate = 0;
 
-
-        private Uri getNextCopyUri(MetaFile2 toCopy, List<MetaFile2> inTargetDirectory, Uri directory) {
-            // Extract the filename and the extension from the complete path
-            String fullName = toCopy.getName();
-            //add prefix when needed
-            if(mTargetFilePrefix!=null&&!fullName.startsWith(mTargetFilePrefix)){
-                fullName = mTargetFilePrefix+fullName;
-            }
-            if(mOverwrite)
-                return FileUtils.buildChildUri(directory, fullName);
-            String name; // myvideo
-            String extension; // avi
-            // Unused.
-
-            //check if already in target
-            boolean isInTarget = false;
-            for(MetaFile2 target : inTargetDirectory){
-                if(target.getName().equals(fullName)){
-                    isInTarget = true;
-                    break;
-                }
-            }
-            if(!isInTarget){
-                return FileUtils.buildChildUri(directory, fullName);
-            }
-            int extensionPos = fullName.lastIndexOf('.');
-            if (extensionPos >= 0) {
-                name = fullName.substring(0, extensionPos);
-                extension = fullName.substring(extensionPos + 1);
-            } else {
-                name = fullName;
-                extension = "";
-            }
-
-            // Get the base name of the file to copy:
-            // - if the file is itself a copy of another file => use the name of
-            // the original file
-            // - use the current name otherwise
-            String baseName = name;
-            if (name.endsWith(mFirstCopyPattern)) {
-                baseName = name.substring(0, name.length() - mFirstCopyPattern.length());
-            } else if (name.endsWith(mCopyPatternRight)) {
-                // Check if we can find the " (copy NN)" pattern
-                int templatePos = name.lastIndexOf(mCopyPatternLeft);
-                if (templatePos >= 0) {
-                    baseName = name.substring(0, templatePos);
-                }
-            }
-
-            // Check if there are already some copies of the file in the current
-            // folder
-            // and retrieve the first available index for the suffix to add to
-            // the filename
-            int copyIndex = getNextCopyIndex(inTargetDirectory, baseName, extension);
-
-            // Build the new filename by appending a suffix to the current
-            // filename
-            String suffix;
-            if (copyIndex == 1) {
-                // First copy => add a " (copy)" suffix
-                suffix = mFirstCopyPattern;
-            } else {
-                // Other copies => add a " (copy NN)" suffix
-                suffix = mCopyPatternLeft + copyIndex + mCopyPatternRight;
-            }
-            if (extension.isEmpty()) {
-                return FileUtils.buildChildUri(directory, baseName + suffix);
-            }
-
-            return FileUtils.buildChildUri(directory,baseName + suffix + "." + extension);
-        }
-
-        private int getNextCopyIndex(List<MetaFile2> inTargetDirectory, String originalName,
-                                     String originalExtension) {
-            int maxCopyIndex = 0;
-            // Scan the contents of the current folder
-            for (MetaFile2 file : inTargetDirectory) {
-                int index = 0;
-                // Extract the filename and the extension from the complete path
-                String extension;
-                int extensionPos = file.getName().lastIndexOf('.');
-                if (extensionPos >= 0) {
-                    extension = file.getName().substring(extensionPos + 1);
-                } else {
-                    extension = "";
-                }
-                if(extension==null)
-                    extension="";
-                // We only need to compare the filenames if the extension is the
-                // same
-                if (extension.equals(originalExtension)) {
-                        String fileName;
-                        if (extension.isEmpty()) {
-                        fileName = file.getName();
-                    } else {
-                        fileName = file.getName().substring(0, file.getName().length()
-                                - extension.length() - 1);
-                    }
-                    if (fileName.startsWith(originalName)) {
-                        // Check if there is a known suffix at the end of the
-                        // filename
-                        if (fileName.endsWith(mFirstCopyPattern)) {
-                            // This is the first copy of the original file
-                            index = 1;
-                        } else if (fileName.endsWith(mCopyPatternRight)) {
-                            // This could be a copy of the original file
-                            // => check if we can find the " (copy NN)" pattern
-                            // and extract NN then
-                            int templatePos = fileName.lastIndexOf(mCopyPatternLeft);
-                            if (templatePos >= 0) {
-                                String indexString = fileName.substring(templatePos
-                                        + mCopyPatternLeft.length(), fileName.length() - 1);
-                                index = Integer.parseInt(indexString);
-                            }
-                        }
-                    }
-                }
-
-                if (maxCopyIndex < index) {
-                    // We found a copy with a higher index => remember it
-                    maxCopyIndex = index;
-                }
-            }
-            return (maxCopyIndex + 1);
-        }
 
         /**
          * List directories, make target lists, get information
@@ -395,10 +294,10 @@ public class CopyCutEngine {
                     if(mSources==null&&mSourcesUri!=null){
                         mSources = new ArrayList<MetaFile2>();
                        for(Uri uri : mSourcesUri){
+                           if (mHasToStop) break;
                            MetaFile2 mf = MetaFile2Factory.getMetaFileForUrl(uri);
-                           if(mf!=null){
-                               mSources.add(mf);
-                           }
+                           if (mf == null) throw new IOException("Copy source unavailable");
+                           mSources.add(mf);
                        }
                     }
                 //we check if target directory exists
@@ -408,30 +307,18 @@ public class CopyCutEngine {
                 // we make a list of targets uri based on what is already in targetdirectory
                 List<MetaFile2> files = RawListerFactory.getRawListerForUrl(mTargetDirectory).getFileList();
 
-                //infolder is useful to avoid conflict when copying
-                    /*
-                        for example:
-                        Alarm
-                        Alarm (copy)
-                        has to be copied in the same root folder
-                        the result we want is
-
-                        Alarm
-                        Alarm (copy)
-                        Alarm (copy 2)
-                        Alarm (copy 3)
-
-                        so we have to update target directory files list
-
-                     */
-
-                    for(MetaFile2 mf : mSources){
-                        if(mHasToStop)
-                            break;
-                        Uri nextTarget = getNextCopyUri(mf, files, mTargetDirectory);
-                        mSourceTarget.put(mf, nextTarget);
-
+                Set<String> names = FileUtils.isLocal(mTargetDirectory)
+                        ? new TreeSet<>(String.CASE_INSENSITIVE_ORDER) : new TreeSet<>();
+                for (MetaFile2 file : files) names.add(file.getName());
+                for (MetaFile2 source : mSources) {
+                    if (mHasToStop) break;
+                    String name = source.getName();
+                    if (mTargetFilePrefix != null && !name.startsWith(mTargetFilePrefix)) {
+                        name = mTargetFilePrefix + name;
                     }
+                    if (!mOverwrite) name = reserveCopyName(name, names);
+                    mSourceTarget.put(source, FileUtils.buildChildUri(mTargetDirectory, name));
+                }
 
                 ArrayList<MetaFile2> toRetrieve = new ArrayList<MetaFile2>();
                 toRetrieve.addAll(mSources);
