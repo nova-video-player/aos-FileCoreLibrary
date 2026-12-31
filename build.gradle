@@ -153,7 +153,7 @@ dependencies {
         api 'org.slf4j:slf4j-api:1.7.36'
         api 'org.bouncycastle:bcprov-jdk18on:1.85'
     } else {
-        api 'com.github.courville:jcifs:v3.0.7-nova4'
+        api 'com.github.courville:jcifs:v3.0.7-nova5'
     }
     api 'com.github.mwiede:jsch:2.28.9'
     // desugar is needed no avoid  commons-net java.time.Duration ClassNotFoundException after 3.8.0

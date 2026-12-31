@@ -25,7 +25,7 @@ cd Video
 ./gradlew -PjcifsJar=/absolute/path/to/ext/jcifs/target/jcifs-3.0.7-SNAPSHOT.jar assembleNoamazonDebug
 ```
 
-By default Gradle uses `com.github.courville:jcifs:v3.0.7-nova4`. The override
+By default Gradle uses `com.github.courville:jcifs:v3.0.7-nova5`. The override
 keeps SLF4J and Bouncy Castle on the classpath. The old `jcifsNgJar` property
 is accepted as an alias, but the JAR must use the new `org.codelibs.jcifs.smb` API.
 
