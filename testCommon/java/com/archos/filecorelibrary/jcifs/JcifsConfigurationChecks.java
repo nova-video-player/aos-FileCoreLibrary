@@ -6,6 +6,7 @@ package com.archos.filecorelibrary.jcifs;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -21,6 +22,7 @@ import org.codelibs.jcifs.smb.Configuration;
 import org.codelibs.jcifs.smb.DialectVersion;
 import org.codelibs.jcifs.smb.ResolverType;
 import org.codelibs.jcifs.smb.impl.NtlmPasswordAuthenticator;
+import org.codelibs.jcifs.smb.impl.SmbFile;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -29,6 +31,7 @@ import java.io.DataInputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.concurrent.FutureTask;
@@ -142,15 +145,80 @@ public abstract class JcifsConfigurationChecks {
         }
     }
 
+    @Test
+    public void browserCanRetryWhileBackgroundCheckIsStuck() throws Exception {
+        try (ServerSocket server = new ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))) {
+            server.setSoTimeout(15000);
+            Uri uri = Uri.parse("smb://127.0.0.1:" + server.getLocalPort() + "/");
+            FutureTask<Boolean> background = new FutureTask<>(() -> new JcifsFileEditor(uri).exists());
+            new Thread(background).start();
+            try (Socket stalled = server.accept()) {
+                readNegotiate(stalled);
+                // Simulate a VPN coming up. Only connections opened after this point respond.
+                FutureTask<NovaSmbFile> browse = new FutureTask<>(
+                        () -> JcifsUtils.getSmbFile(uri, JcifsUtils.ProbeUse.BROWSE));
+                new Thread(browse).start();
+                server.setSoTimeout(3500);
+                assertTrue(negotiatePacket(server).contains("SMB 2.002"));
+                assertTrue(negotiatePacket(server).startsWith("\u00feSMB"));
+                assertFalse(negotiatePacket(server).contains("SMB 2."));
+                try (SmbFile file = browse.get(2, TimeUnit.SECONDS).smbFile) {
+                    assertEquals(30000, file.getContext().getConfig().getResponseTimeout());
+                }
+                assertFalse(background.isDone());
+                // The old probe times out once. It must neither try another dialect nor
+                // start an authenticated exists() with the normal playback timeouts.
+                assertFalse(background.get(6, TimeUnit.SECONDS));
+                assertNoConnection(server);
+                FutureTask<JcifsUtils.SmbProtocolMode> cached = new FutureTask<>(() -> JcifsUtils.getServerProtocolMode(uri));
+                new Thread(cached).start();
+                assertEquals(JcifsUtils.SmbProtocolMode.UNKNOWN, cached.get(2, TimeUnit.SECONDS));
+                assertNoConnection(server);
+            }
+        }
+    }
+
+    @Test
+    public void abortStopsListingBeforeAnotherConnection() throws Exception {
+        try (ServerSocket server = new ServerSocket(0, 3, InetAddress.getByName("127.0.0.1"))) {
+            server.setSoTimeout(15000);
+            Uri uri = Uri.parse("smb://127.0.0.1:" + server.getLocalPort() + "/");
+            JcifListingEngine listing = new JcifListingEngine(ApplicationProvider.getApplicationContext(), uri);
+            listing.start();
+            try (Socket stalled = server.accept()) {
+                readNegotiate(stalled);
+                listing.abort();
+                stalled.setSoTimeout(2500);
+                assertEquals(-1, stalled.getInputStream().read());
+                assertNoConnection(server);
+            } finally {
+                listing.abort();
+            }
+        }
+    }
+
+    private static void assertNoConnection(ServerSocket server) throws Exception {
+        server.setSoTimeout(300);
+        try (Socket unexpected = server.accept()) {
+            fail("Unexpected extra SMB connection");
+        } catch (SocketTimeoutException expected) {
+            // No pending connection.
+        }
+    }
+
     private static String negotiatePacket(ServerSocket server) throws Exception {
         try (Socket socket = server.accept()) {
-            socket.setSoTimeout(5000);
-            DataInputStream input = new DataInputStream(socket.getInputStream());
-            int length = input.readInt();
-            assertTrue(length > 0 && length < 4096);
-            byte[] packet = new byte[length];
-            input.readFully(packet);
-            return new String(packet, StandardCharsets.ISO_8859_1);
+            return readNegotiate(socket);
         }
+    }
+
+    private static String readNegotiate(Socket socket) throws Exception {
+        socket.setSoTimeout(5000);
+        DataInputStream input = new DataInputStream(socket.getInputStream());
+        int length = input.readInt();
+        assertTrue(length > 0 && length < 4096);
+        byte[] packet = new byte[length];
+        input.readFully(packet);
+        return new String(packet, StandardCharsets.ISO_8859_1);
     }
 }
