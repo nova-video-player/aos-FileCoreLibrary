@@ -20,8 +20,8 @@
 -keepnames class net.schmizz.sshj.** { *; }
 # JSch resolves cipher/kex/hash classes by name from its config tables.
 -keep class com.jcraft.jsch.** { *; }
--keepnames class jcifs.** { *; }
--dontwarn jcifs.**
+-keepnames class org.codelibs.jcifs.** { *; }
+-dontwarn org.codelibs.jcifs.**
 # sardine-android ships SimpleXML and model consumer rules.
 -keepnames class com.thegrizzlylabs.sardineandroid.** { *; }
 

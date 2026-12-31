@@ -27,8 +27,8 @@ import java.net.MalformedURLException;
 import java.util.ArrayList;
 import java.util.List;
 
-import jcifs.smb.SmbException;
-import jcifs.smb.SmbFile;
+import org.codelibs.jcifs.smb.impl.SmbException;
+import org.codelibs.jcifs.smb.impl.SmbFile;
 
 import static com.archos.filecorelibrary.jcifs.JcifsUtils.getSmbFile;
 import static com.archos.filecorelibrary.FileUtils.isDotDirectoryEntry;
@@ -43,7 +43,7 @@ public class JcifsRawLister extends RawLister {
 
     private static final Logger log = LoggerFactory.getLogger(JcifsRawLister.class);
 
-    // not exposed by jcifs.smb.NtStatus but returned by servers when a pooled tree/file
+    // not exposed by NtStatus but returned by servers when a pooled tree/file
     // handle was closed concurrently (e.g. jcifs-ng's "Disconnected tree while still in
     // use" case): retrying with a freshly resolved SmbFile recovers from it.
     private static final int NT_STATUS_FILE_CLOSED = 0xC0000128;

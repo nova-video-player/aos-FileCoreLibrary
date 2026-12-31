@@ -24,9 +24,9 @@ import javax.crypto.Cipher;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-import jcifs.internal.smb2.Smb2SigningDigest;
-import jcifs.smb.SmbException;
-import jcifs.util.Crypto;
+import org.codelibs.jcifs.smb.internal.smb2.Smb2SigningDigest;
+import org.codelibs.jcifs.smb.impl.SmbException;
+import org.codelibs.jcifs.smb.util.Crypto;
 
 /** Coordinates crypto publication and credentials without holding up application navigation. */
 public final class NetworkInitialization {

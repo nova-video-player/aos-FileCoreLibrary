@@ -30,14 +30,14 @@ import com.archos.filecorelibrary.samba.NetworkCredentialsDatabase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import jcifs.CIFSException;
-import jcifs.CIFSContext;
-import jcifs.SmbTransport;
-import jcifs.config.PropertyConfiguration;
-import jcifs.context.BaseContext;
-import jcifs.smb.NtlmPasswordAuthenticator;
-import jcifs.smb.SmbException;
-import jcifs.smb.SmbTransportInternal;
+import org.codelibs.jcifs.smb.CIFSException;
+import org.codelibs.jcifs.smb.CIFSContext;
+import org.codelibs.jcifs.smb.SmbTransport;
+import org.codelibs.jcifs.smb.config.PropertyConfiguration;
+import org.codelibs.jcifs.smb.context.BaseContext;
+import org.codelibs.jcifs.smb.impl.NtlmPasswordAuthenticator;
+import org.codelibs.jcifs.smb.impl.SmbException;
+import org.codelibs.jcifs.smb.impl.SmbTransportInternal;
 
 import java.io.IOException;
 import java.net.MalformedURLException;
@@ -60,8 +60,6 @@ public class JcifsUtils {
     @Deprecated
     public final static boolean PREVENT_MULTIPLE_TIME_SERVER_PROBING = true;
 
-    // SMB2 multi-credit transport buffer size (1 MiB) for large read/write operations
-    private static final int SMB2_TRANSPORT_BUFFER_SIZE = 1048576;
     private static final long COMPATIBILITY_MODE_CACHE_MS = 5 * 60 * 1000L;
     private static final long UNKNOWN_PROTOCOL_CACHE_MS = 30 * 1000L;
 
@@ -152,111 +150,58 @@ public class JcifsUtils {
 
     public static synchronized void reCreateAllContexts() {
         if (log.isDebugEnabled()) log.debug("JcifsUtils: reCreateAllContexts");
-        baseContextSmb1 = createContext(false);
-        baseContextSmb2 = createContext(true);
-        baseContextSmb1Only = createContextOnly(false);
-        baseContextSmb2Only = createContextOnly(true);
+        baseContextSmb1 = createContext(Profile.SMB1);
+        baseContextSmb2 = createContext(Profile.MIXED);
+        baseContextSmb1Only = createContext(Profile.SMB1_ONLY);
+        baseContextSmb2Only = createContext(Profile.SMB2_ONLY);
         clearServerProtocolCache();
     }
 
-    private static CIFSContext createContext(boolean isSmb2) {
-        Properties prop = new Properties();
-        Properties sysProps = System.getProperties();
-        synchronized (sysProps) {
-            prop.putAll(sysProps);
-        }
-
-        // reduce network calls for attributes
-        prop.put("jcifs.smb.client.attrExpirationPeriod", "30000"); // 30 seconds
-
-        if (isSmb2) {
-            prop.put("jcifs.smb.client.maxVersion", "SMB311");
-            prop.put("jcifs.smb.client.snd_buf_size", String.valueOf(SMB2_TRANSPORT_BUFFER_SIZE));
-            prop.put("jcifs.smb.client.rcv_buf_size", String.valueOf(SMB2_TRANSPORT_BUFFER_SIZE));
-        } else {
-            prop.put("jcifs.smb.client.maxVersion", "SMB1");
-        }
-
-        // must remain false to be able to talk to smbV1 only
-        prop.put("jcifs.smb.client.useSMB2Negotiation", "false");
-        if (isSmb2) prop.put("jcifs.smb.client.minVersion", "SMB1");
-        // resolve in this order to avoid netbios name being also a foreign DNS entry resulting in bad resolution
-        // do not change resolveOrder for now
-        // with jcifs-old, resolveOrder was not changed i.e. LMHOSTS,DNS,WINS,BCAST, jcifs-ng author recommends no change
-        if (isResolverBcastFirst()) {
-            if (log.isDebugEnabled()) log.debug("createContext: resolver set to BCAST,DNS");
-            prop.put("jcifs.resolveOrder", "BCAST,DNS");
-        }
-        // get around https://github.com/AgNO3/jcifs-ng/issues/40 and this is required for guest login on win10 smb2
-        prop.put("jcifs.smb.client.ipcSigningEnforced", "false");
-        // allow plaintext password fallback
-        prop.put("jcifs.smb.client.disablePlainTextPasswords", "false");
-        // disable dfs makes win10 shares with ms account work
-        prop.put("jcifs.smb.client.dfs.disabled", "true");
-
-        // needed for Huawei router https://github.com/AgNO3/jcifs-ng/issues/225 using SMB1
-        // see also https://github.com/AgNO3/jcifs-ng/issues/226, not clear it does not interfere with SMB2 only servers
-        prop.put("jcifs.smb.useRawNTLM", "true");
-
-        PropertyConfiguration propertyConfiguration = null;
-        try {
-            propertyConfiguration = new PropertyConfiguration(prop);
-        } catch (CIFSException e) {
-            //Log.e(TAG, "CIFSException: ", e);
-            log.warn("createContext: CIFSException caught PropertyConfiguration");
-        }
-        return new BaseContext(propertyConfiguration);
+    private enum Profile {
+        MIXED, SMB1, SMB2_ONLY, SMB1_ONLY
     }
 
-    private static CIFSContext createContextOnly(boolean isSmb2) {
+    private static CIFSContext createContext(Profile profile) {
         Properties prop = new Properties();
         Properties sysProps = System.getProperties();
         synchronized (sysProps) {
             prop.putAll(sysProps);
         }
 
-        // reduce network calls for attributes
-        prop.put("jcifs.smb.client.attrExpirationPeriod", "30000"); // 30 seconds
+        boolean supportsSmb2 = profile == Profile.MIXED || profile == Profile.SMB2_ONLY;
+        boolean directSmb2 = profile == Profile.SMB2_ONLY;
+        // The mixed probe starts with an SMB1 negotiate so legacy servers can answer.
+        prop.setProperty("jcifs.client.minVersion", directSmb2 ? "SMB202" : "SMB1");
+        prop.setProperty("jcifs.client.maxVersion", supportsSmb2 ? "SMB311" : "SMB1");
+        prop.setProperty("jcifs.client.useSMB2Negotiation", Boolean.toString(directSmb2));
+        // The fork already allows 1 MiB SMB2 transfers. Leave the SMB1 send/receive buffers at 64 KiB.
+        // Each context retains its own pool of roughly 1 MiB buffers. This only caps idle buffers.
+        prop.setProperty("jcifs.maxBuffers", "4");
 
-        if (isSmb2) {
-            prop.put("jcifs.smb.client.maxVersion", "SMB311");
-            prop.put("jcifs.smb.client.minVersion", "SMB202");
-            // note that connectivity with smbV1 will not be working
-            prop.put("jcifs.smb.client.useSMB2Negotiation", "true");
-            // disable dfs makes win10 shares with ms account work
-            prop.put("jcifs.smb.client.dfs.disabled", "true");
-            // enable multi-credit large I/O for SMB2
-            prop.put("jcifs.smb.client.snd_buf_size", String.valueOf(SMB2_TRANSPORT_BUFFER_SIZE));
-            prop.put("jcifs.smb.client.rcv_buf_size", String.valueOf(SMB2_TRANSPORT_BUFFER_SIZE));
-        } else {
-            prop.put("jcifs.smb.client.maxVersion", "SMB1");
-            prop.put("jcifs.smb.client.minVersion", "SMB1");
-            prop.put("jcifs.smb.client.useSMB2Negotiation", "false");
-            // see https://github.com/AgNO3/jcifs-ng/issues/226
-            prop.put("jcifs.smb.useRawNTLM", "true");
+        if (!directSmb2) {
+            // Only SMB1 can use the legacy plaintext password fallback.
+            prop.setProperty("jcifs.client.disablePlainTextPasswords", "false");
+            // Huawei SMB1 routers need raw NTLM (jcifs-ng #225, #226). Keep SPNEGO for direct SMB2.
+            prop.setProperty("jcifs.useRawNTLM", "true");
+        }
+        if (profile != Profile.SMB1_ONLY) {
+            // Windows 10 Microsoft accounts need DFS disabled. Preserve DFS on the dedicated SMB1 path.
+            prop.setProperty("jcifs.client.dfs.disabled", "true");
         }
 
-        // get around https://github.com/AgNO3/jcifs-ng/issues/40 and this is required for guest login on win10 smb2
-        prop.put("jcifs.smb.client.ipcSigningEnforced", "false");
-
-        // resolve in this order to avoid netbios name being also a foreign DNS entry resulting in bad resolution
-        // do not change resolveOrder for now
-        // with jcifs-old, resolveOrder was not changed i.e. LMHOSTS,DNS,WINS,BCAST, jcifs-ng author recommends no change
+        prop.setProperty("jcifs.client.attrExpirationPeriod", "30000");
+        // Windows 10 guest IPC shares (jcifs-ng #40).
+        prop.setProperty("jcifs.client.ipcSigningEnforced", "false");
         if (isResolverBcastFirst()) {
-            if (log.isDebugEnabled()) log.debug("createContext: resolver set to BCAST,DNS");
-            prop.put("jcifs.resolveOrder", "BCAST,DNS");
+            // Prefer a local NetBIOS name over a conflicting public DNS record.
+            prop.setProperty("jcifs.resolveOrder", "BCAST,DNS");
         }
-        // allow plaintext password fallback
-        prop.put("jcifs.smb.client.disablePlainTextPasswords", "false");
 
-        PropertyConfiguration propertyConfiguration = null;
         try {
-            propertyConfiguration = new PropertyConfiguration(prop);
+            return new BaseContext(new PropertyConfiguration(prop));
         } catch (CIFSException e) {
-            //Log.e(TAG, "CIFSException: ", e);
-            log.warn("CIFSException caught PropertyConfiguration");
+            throw new IllegalStateException("Cannot configure SMB profile " + profile, e);
         }
-        return new BaseContext(propertyConfiguration);
     }
 
     public static CIFSContext getBaseContext(boolean isSmb2) {
@@ -265,14 +210,14 @@ public class JcifsUtils {
         if (isSmb2) {
             if (baseContextSmb2 == null) {
                 synchronized (JcifsUtils.class) {
-                    if (baseContextSmb2 == null) baseContextSmb2 = createContext(true);
+                    if (baseContextSmb2 == null) baseContextSmb2 = createContext(Profile.MIXED);
                 }
             }
             return baseContextSmb2;
         } else {
             if (baseContextSmb1 == null) {
                 synchronized (JcifsUtils.class) {
-                    if (baseContextSmb1 == null) baseContextSmb1 = createContext(false);
+                    if (baseContextSmb1 == null) baseContextSmb1 = createContext(Profile.SMB1);
                 }
             }
             return baseContextSmb1;
@@ -285,14 +230,14 @@ public class JcifsUtils {
         if (isSmb2) {
             if (baseContextSmb2Only == null) {
                 synchronized (JcifsUtils.class) {
-                    if (baseContextSmb2Only == null) baseContextSmb2Only = createContextOnly(true);
+                    if (baseContextSmb2Only == null) baseContextSmb2Only = createContext(Profile.SMB2_ONLY);
                 }
             }
             return baseContextSmb2Only;
         } else {
             if (baseContextSmb1Only == null) {
                 synchronized (JcifsUtils.class) {
-                    if (baseContextSmb1Only == null) baseContextSmb1Only = createContextOnly(false);
+                    if (baseContextSmb1Only == null) baseContextSmb1Only = createContext(Profile.SMB1_ONLY);
                 }
             }
             return baseContextSmb1Only;
@@ -344,7 +289,7 @@ public class JcifsUtils {
             context = getBaseContext(isSmbV2).withCredentials(auth);
         } else {
             if (log.isDebugEnabled()) log.debug("getCifsContext using NO credentials for {}", uri);
-            context = getBaseContext(isSmbV2).withGuestCrendentials();
+            context = getBaseContext(isSmbV2).withGuestCredentials();
         }
         return context;
     }
@@ -358,7 +303,7 @@ public class JcifsUtils {
             context = getBaseContextOnly(isSmbV2).withCredentials(auth);
         } else {
             if (log.isDebugEnabled()) log.debug("getCifsContextOnly using NO credentials for {}", uri);
-            context = getBaseContextOnly(isSmbV2).withGuestCrendentials();
+            context = getBaseContextOnly(isSmbV2).withGuestCredentials();
         }
         return context;
     }

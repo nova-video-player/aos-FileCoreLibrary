@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package jcifs.netbios;
+package org.codelibs.jcifs.smb.netbios;
 
 import android.os.SystemClock;
 
@@ -36,10 +36,10 @@ import java.nio.channels.Selector;
 import java.util.Iterator;
 import java.util.LinkedList;
 
-import jcifs.CIFSContext;
-import jcifs.Configuration;
+import org.codelibs.jcifs.smb.CIFSContext;
+import org.codelibs.jcifs.smb.Configuration;
 
-import static jcifs.netbios.NbtAddress.UNKNOWN_MAC_ADDRESS;
+import static org.codelibs.jcifs.smb.netbios.NbtAddress.UNKNOWN_MAC_ADDRESS;
 
 public class UdpDiscovery implements InternalDiscovery {
     private static final int SMB_NS_PORT = 137;

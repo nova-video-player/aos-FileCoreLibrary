@@ -32,9 +32,9 @@ import org.slf4j.LoggerFactory;
 import java.net.MalformedURLException;
 import java.net.UnknownHostException;
 
-import jcifs.smb.SmbAuthException;
-import jcifs.smb.SmbException;
-import jcifs.smb.SmbFile;
+import org.codelibs.jcifs.smb.impl.SmbAuthException;
+import org.codelibs.jcifs.smb.impl.SmbException;
+import org.codelibs.jcifs.smb.impl.SmbFile;
 
 import static com.archos.filecorelibrary.FileUtils.caughtException;
 import static com.archos.filecorelibrary.jcifs.JcifsUtils.getSmbFile;

@@ -115,7 +115,6 @@ tasks.register('ndkBuild', Exec) {
     myCmd.add("make")
     myCmd.add("native_libnativehelper")
     myCmd.add("native_build_FileCoreLibrary")
-    //myCmd.add("jcifs-ng")
     commandLine = myCmd
 }
 
@@ -124,7 +123,6 @@ tasks.register('ndkClean', Exec) {
     List<String> myCmd = new ArrayList<String>()
     myCmd.add("make")
     myCmd.add("native_clean")
-    //myCmd.add("external_clean_jcifs-ng")
     commandLine = myCmd
 }
 
@@ -132,7 +130,7 @@ tasks.register('ndkClean', Exec) {
 configurations.configureEach {
     exclude group: "org.slf4j", module: "slf4j-log4j12"
     exclude group: "log4j", module: "log4j"
-    exclude group: 'jcifs', module: 'jcifs' // try to avoid conflict with jcifs-ng on Konka Android TV 2861
+    exclude group: 'jcifs', module: 'jcifs' // Exclude legacy jcifs:jcifs to avoid conflicts on Konka Android TV 2861
 }
 
 // to avoid duplicate SLF4J providers (logback-android vs logback-classic) in unit tests
@@ -142,20 +140,20 @@ configurations.matching { it.name.toLowerCase().contains("unittest") }.configure
 
 dependencies {
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
-    // Test external/jcifs-ng before publishing it: -PjcifsNgJar=/absolute/path/to/jcifs-ng.jar
+    // Test ext/jcifs before publishing it: -PjcifsJar=/absolute/path/to/jcifs.jar
     // Playback refills remain 1 MiB; adaptive wire reads require the patched library.
-    def jcifsNgJar = providers.gradleProperty('jcifsNgJar').orNull
-    if (jcifsNgJar != null) {
-        def localJcifs = file(jcifsNgJar)
+    def jcifsJar = providers.gradleProperty('jcifsJar').orElse(providers.gradleProperty('jcifsNgJar')).orNull
+    if (jcifsJar != null) {
+        def localJcifs = file(jcifsJar)
         if (!localJcifs.isFile()) {
-            throw new GradleException("jcifsNgJar does not point to a JAR file: ${localJcifs}")
+            throw new GradleException("jcifsJar does not point to a JAR file: ${localJcifs}")
         }
         api files(localJcifs)
-        // File dependencies have no POM: retain jcifs-ng's public dependencies.
+        // File dependencies have no POM: retain the public dependencies of jcifs.
         api 'org.slf4j:slf4j-api:1.7.36'
-        api 'org.bouncycastle:bcprov-jdk18on:1.81'
+        api 'org.bouncycastle:bcprov-jdk18on:1.85'
     } else {
-        api 'com.github.nova-video-player:jcifs-ng:v2.1.11-nova17'
+        api 'com.github.courville:jcifs:v3.0.7-nova4'
     }
     api 'com.github.mwiede:jsch:2.28.9'
     // desugar is needed no avoid  commons-net java.time.Duration ClassNotFoundException after 3.8.0
@@ -169,7 +167,7 @@ dependencies {
     }
     implementation 'com.github.nova-video-player:smbj:v0.15.0-nova2'
     // Exclude BouncyCastle from sshj (which requests 1.87) to avoid duplicate class conflicts with the
-    // BouncyCastle versions pulled by smbj and jcifs-ng. This build supplies bcpkix 1.87 below.
+    // BouncyCastle versions pulled by smbj and jcifs. This build supplies bcpkix 1.87 below.
     implementation('com.hierynomus:sshj:0.50.0') {
         exclude group: 'org.bouncycastle'
     }

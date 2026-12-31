@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config;
 
 import java.util.List;
 
-import jcifs.netbios.UdpDiscovery;
+import org.codelibs.jcifs.smb.netbios.UdpDiscovery;
 
 /** Discovery must start mDNS on an IPv6-only network, where the UDP and TCP probes cannot run. */
 @RunWith(RobolectricTestRunner.class)

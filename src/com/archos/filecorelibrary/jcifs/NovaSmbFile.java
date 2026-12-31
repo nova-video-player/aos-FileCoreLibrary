@@ -28,8 +28,8 @@ import org.slf4j.LoggerFactory;
 
 import java.net.MalformedURLException;
 
-import jcifs.CIFSContext;
-import jcifs.smb.SmbFile;
+import org.codelibs.jcifs.smb.CIFSContext;
+import org.codelibs.jcifs.smb.impl.SmbFile;
 
 // this class contains both the original URI with shareName and not IP and smbFile derived from IP based uri
 // purpose is to preserve shareName based listing for indexing since IP for a shareName can change
