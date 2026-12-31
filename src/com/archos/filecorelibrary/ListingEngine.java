@@ -93,7 +93,7 @@ public abstract class ListingEngine {
     /**
      * True when the time-out has actually occurred
      */
-    private boolean mTimeOutHasOccurred = false;
+    private volatile boolean mTimeOutHasOccurred = false;
 
     public interface Listener {
         /**

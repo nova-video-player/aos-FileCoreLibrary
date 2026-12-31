@@ -127,7 +127,7 @@ public class JcifsFileEditor extends FileEditor{
     public boolean exists() {
         if (log.isTraceEnabled()) log.trace("exists: check {}", mUri);
         try {
-            SmbFile sf = getSmbFile(mUri).smbFile;
+            SmbFile sf = getSmbFile(mUri, JcifsUtils.ProbeUse.SCAN).smbFile;
             if (sf != null) {
                 boolean doesItExist = sf.exists();
                 if (log.isTraceEnabled()) {

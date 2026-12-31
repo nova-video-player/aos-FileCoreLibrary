@@ -32,20 +32,31 @@ import org.slf4j.LoggerFactory;
 
 import org.codelibs.jcifs.smb.CIFSException;
 import org.codelibs.jcifs.smb.CIFSContext;
+import org.codelibs.jcifs.smb.Configuration;
 import org.codelibs.jcifs.smb.SmbTransport;
+import org.codelibs.jcifs.smb.config.DelegatingConfiguration;
 import org.codelibs.jcifs.smb.config.PropertyConfiguration;
 import org.codelibs.jcifs.smb.context.BaseContext;
+import org.codelibs.jcifs.smb.context.CIFSContextWrapper;
 import org.codelibs.jcifs.smb.impl.NtlmPasswordAuthenticator;
 import org.codelibs.jcifs.smb.impl.SmbException;
 import org.codelibs.jcifs.smb.impl.SmbTransportInternal;
+import org.codelibs.jcifs.smb.util.transport.ConnectionTimeoutException;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.net.ConnectException;
 import java.net.MalformedURLException;
+import java.net.NoRouteToHostException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.util.Locale;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 
 public class JcifsUtils {
@@ -60,6 +71,8 @@ public class JcifsUtils {
     @Deprecated
     public final static boolean PREVENT_MULTIPLE_TIME_SERVER_PROBING = true;
 
+    private static final int PROBE_TIMEOUT_MS = 5000;
+    private static final int BROWSE_WAIT_MS = 1000;
     private static final long COMPATIBILITY_MODE_CACHE_MS = 5 * 60 * 1000L;
     private static final long UNKNOWN_PROTOCOL_CACHE_MS = 30 * 1000L;
 
@@ -103,9 +116,29 @@ public class JcifsUtils {
         }
     }
 
-    private static final ConcurrentHashMap<SmbEndpoint, SmbProtocolMode> serverProtocolModes = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<SmbEndpoint, Long> serverProtocolModeExpirations = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<SmbEndpoint, FutureTask<SmbProtocolMode>> serverProtocolProbes = new ConcurrentHashMap<>();
+    enum ProbeUse { FILE, SCAN, BROWSE }
+
+    // Keep the result with its task. An old probe completing after a network change or a
+    // foreground retry must never overwrite the new result for the same host and port.
+    private static final ConcurrentHashMap<SmbEndpoint, ProtocolProbe> serverProtocolProbes = new ConcurrentHashMap<>();
+
+    private static final class ProtocolProbe extends FutureTask<SmbProtocolMode> {
+        private volatile long expiresAt = Long.MAX_VALUE;
+
+        ProtocolProbe(SmbEndpoint endpoint) {
+            super(() -> probeServerProtocol(endpoint));
+        }
+
+        @Override
+        protected void set(SmbProtocolMode mode) {
+            if (mode == SmbProtocolMode.UNKNOWN) {
+                expiresAt = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(UNKNOWN_PROTOCOL_CACHE_MS);
+            } else if (mode == SmbProtocolMode.SMB1_COMPATIBILITY || mode == SmbProtocolMode.SMB2_COMPATIBILITY) {
+                expiresAt = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(COMPATIBILITY_MODE_CACHE_MS);
+            }
+            super.set(mode);
+        }
+    }
 
     private static Context mContext;
 
@@ -259,8 +292,6 @@ public class JcifsUtils {
     }
 
     public static void clearServerProtocolCache() {
-        serverProtocolModes.clear();
-        serverProtocolModeExpirations.clear();
         serverProtocolProbes.clear();
     }
 
@@ -270,8 +301,9 @@ public class JcifsUtils {
         if (server == null || server.isEmpty()) return;
         SmbProtocolMode mode = isSmbV2 ? SmbProtocolMode.SMB2_OR_LATER : SmbProtocolMode.SMB1;
         SmbEndpoint endpoint = new SmbEndpoint(server, -1);
-        serverProtocolModes.put(endpoint, mode);
-        serverProtocolModeExpirations.remove(endpoint);
+        ProtocolProbe probe = new ProtocolProbe(endpoint);
+        probe.set(mode);
+        serverProtocolProbes.put(endpoint, probe);
     }
 
     /** @deprecated probes are coalesced internally per server and port. */
@@ -317,7 +349,17 @@ public class JcifsUtils {
         return new SmbEndpoint(server, NetworkHost.port(resolvedUri));
     }
 
-    private static boolean probeTransport(CIFSContext context, SmbEndpoint endpoint) throws IOException {
+    private static boolean probeTransport(CIFSContext base, SmbEndpoint endpoint) throws IOException {
+        // jCIFS bounds the negotiation worker by responseTimeout, and the socket by connTimeout.
+        // Override only the exclusive probe, sharing the existing name service and buffer cache.
+        CIFSContext context = new CIFSContextWrapper(base) {
+            private final Configuration config = new DelegatingConfiguration(base.getConfig()) {
+                @Override public int getConnTimeout() { return PROBE_TIMEOUT_MS; }
+                @Override public int getResponseTimeout() { return PROBE_TIMEOUT_MS; }
+            };
+
+            @Override public Configuration getConfig() { return config; }
+        };
         try (SmbTransport transport = context.getTransportPool().getSmbTransport(
                 context, endpoint.server, endpoint.port, true, false)) {
             SmbTransportInternal internal = transport.unwrap(SmbTransportInternal.class);
@@ -326,12 +368,28 @@ public class JcifsUtils {
         }
     }
 
-    private static SmbProtocolMode probeServerProtocol(SmbEndpoint endpoint) {
+    // A server rejecting a negotiate packet may need another dialect. A missing route,
+    // a refused TCP connection or a timeout is no reason to repeat the same wait.
+    private static void rethrowConnectionFailure(IOException error) throws IOException {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new InterruptedIOException("SMB probe interrupted");
+        }
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConnectionTimeoutException || cause instanceof SocketTimeoutException
+                    || cause instanceof ConnectException || cause instanceof NoRouteToHostException
+                    || cause instanceof UnknownHostException || cause instanceof InterruptedException) {
+                throw error;
+            }
+        }
+    }
+
+    private static SmbProtocolMode probeServerProtocol(SmbEndpoint endpoint) throws IOException {
         IOException mixedFailure;
         try {
             boolean isSmb2 = probeTransport(getBaseContext(true), endpoint);
             return isSmb2 ? SmbProtocolMode.SMB2_OR_LATER : SmbProtocolMode.SMB1;
         } catch (IOException e) {
+            rethrowConnectionFailure(e);
             mixedFailure = e;
             if (log.isDebugEnabled()) log.debug("Mixed SMB negotiation failed for {}", endpoint, e);
         }
@@ -344,6 +402,7 @@ public class JcifsUtils {
                 return SmbProtocolMode.SMB2_COMPATIBILITY;
             }
         } catch (IOException e) {
+            rethrowConnectionFailure(e);
             if (log.isDebugEnabled()) log.debug("SMB2-only negotiation failed for {}", endpoint, e);
         }
 
@@ -352,6 +411,7 @@ public class JcifsUtils {
                 return SmbProtocolMode.SMB1_COMPATIBILITY;
             }
         } catch (IOException e) {
+            rethrowConnectionFailure(e);
             if (log.isTraceEnabled()) log.warn("Unable to determine SMB dialect for {}", endpoint, mixedFailure);
             else log.warn("Unable to determine SMB dialect for {}", endpoint);
             return SmbProtocolMode.UNKNOWN;
@@ -360,56 +420,60 @@ public class JcifsUtils {
         return SmbProtocolMode.UNKNOWN;
     }
 
-    private static SmbProtocolMode getServerProtocolMode(SmbEndpoint endpoint) {
-        SmbProtocolMode cached = serverProtocolModes.get(endpoint);
-        if (cached != null) {
-            Long expiration = serverProtocolModeExpirations.get(endpoint);
-            if (expiration == null || System.currentTimeMillis() < expiration) {
-                return cached;
+    private static SmbProtocolMode getServerProtocolMode(SmbEndpoint endpoint, ProbeUse use) throws SmbException {
+        // Rebuild first: doing this inside the probe would clear its own cache entry.
+        checkPrefChange();
+        boolean canRetry = use == ProbeUse.BROWSE;
+        while (true) {
+            ProtocolProbe probe = serverProtocolProbes.get(endpoint);
+            if (probe != null && System.nanoTime() >= probe.expiresAt) {
+                serverProtocolProbes.remove(endpoint, probe);
+                continue;
             }
-            serverProtocolModes.remove(endpoint, cached);
-            serverProtocolModeExpirations.remove(endpoint, expiration);
-        }
-
-        FutureTask<SmbProtocolMode> newProbe = new FutureTask<>(() -> probeServerProtocol(endpoint));
-        FutureTask<SmbProtocolMode> probe = serverProtocolProbes.putIfAbsent(endpoint, newProbe);
-        if (probe == null) {
-            probe = newProbe;
-            probe.run();
-        }
-
-        try {
-            SmbProtocolMode result = probe.get();
-            serverProtocolModes.put(endpoint, result);
-            if (result == SmbProtocolMode.SMB1_COMPATIBILITY || result == SmbProtocolMode.SMB2_COMPATIBILITY) {
-                // A compatibility result follows a failed mixed negotiation. Recheck it
-                // periodically instead of making a transient failure permanent.
-                serverProtocolModeExpirations.put(endpoint,
-                        System.currentTimeMillis() + COMPATIBILITY_MODE_CACHE_MS);
-            } else if (result == SmbProtocolMode.UNKNOWN) {
-                // Prevent sequential file operations from immediately repeating three
-                // connection attempts against an unavailable endpoint.
-                serverProtocolModeExpirations.put(endpoint,
-                        System.currentTimeMillis() + UNKNOWN_PROTOCOL_CACHE_MS);
-            } else {
-                serverProtocolModeExpirations.remove(endpoint);
+            if (Thread.currentThread().isInterrupted()) throw new SmbException("SMB probe interrupted");
+            boolean owner = probe == null;
+            if (owner) {
+                probe = new ProtocolProbe(endpoint);
+                if (serverProtocolProbes.putIfAbsent(endpoint, probe) != null) continue;
+                probe.run();
             }
-            return result;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return SmbProtocolMode.UNKNOWN;
-        } catch (ExecutionException e) {
-            if (log.isTraceEnabled()) log.warn("SMB protocol probe failed for {}", endpoint, e.getCause());
-            else log.warn("SMB protocol probe failed for {}", endpoint);
-            return SmbProtocolMode.UNKNOWN;
-        } finally {
-            serverProtocolProbes.remove(endpoint, probe);
+
+            try {
+                if (!owner && canRetry) {
+                    // A VPN can come up without an Android network event (e.g. on the emulator host).
+                    // Allow a fresh connection without cancelling the existing caller's work.
+                    return probe.get(BROWSE_WAIT_MS, TimeUnit.MILLISECONDS);
+                }
+                return probe.get();
+            } catch (TimeoutException stale) {
+                if (!probe.isDone()) serverProtocolProbes.remove(endpoint, probe);
+                canRetry = false;
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new SmbException("Interrupted waiting for SMB negotiation", interrupted);
+            } catch (ExecutionException failed) {
+                serverProtocolProbes.remove(endpoint, probe);
+                Throwable cause = failed.getCause();
+                // The old connection may have timed out just before our one-second wait ended.
+                if (!owner && canRetry) {
+                    canRetry = false;
+                    continue;
+                }
+                // If a listing owned the probe and was cancelled, other callers can start their own.
+                if (!owner && cause instanceof InterruptedIOException
+                        && !(cause instanceof SocketTimeoutException)) continue;
+                if (log.isDebugEnabled()) log.debug("SMB protocol probe failed for {}", endpoint, cause);
+                // A background availability check or listing must not follow a timed-out probe
+                // with a full-length connection attempt. File I/O keeps its normal mixed fallback.
+                if (use == ProbeUse.FILE && !Thread.currentThread().isInterrupted()) return SmbProtocolMode.UNKNOWN;
+                throw new SmbException("SMB protocol probe failed for " + endpoint, cause);
+            }
         }
     }
 
     public static SmbProtocolMode getServerProtocolMode(Uri uri) throws MalformedURLException, SmbException {
         NetworkInitialization.awaitReady(getContext());
-        return getServerProtocolMode(getEndpoint(uri));
+        return getServerProtocolMode(getEndpoint(uri), ProbeUse.FILE);
     }
 
     // Compatibility API: true means SMB2+, false means SMB1, null means unknown.
@@ -418,22 +482,29 @@ public class JcifsUtils {
         if (server == null || server.isEmpty()) {
             throw new MalformedURLException("SMB server is empty");
         }
-        SmbProtocolMode mode = getServerProtocolMode(new SmbEndpoint(server, port));
+        SmbProtocolMode mode = getServerProtocolMode(new SmbEndpoint(server, port), ProbeUse.FILE);
         if (mode == SmbProtocolMode.SMB2_OR_LATER || mode == SmbProtocolMode.SMB2_COMPATIBILITY) return true;
         if (mode == SmbProtocolMode.SMB1 || mode == SmbProtocolMode.SMB1_COMPATIBILITY) return false;
         return null;
     }
 
     public static NovaSmbFile getSmbFile(Uri uri) throws MalformedURLException, SmbException {
+        return getSmbFile(uri, ProbeUse.FILE);
+    }
+
+    static NovaSmbFile getSmbFile(Uri uri, ProbeUse use) throws MalformedURLException, SmbException {
         NetworkInitialization.awaitReady(getContext());
         if (!isSMBv2Enabled()) {
             return new NovaSmbFile(uri, getCifsContextOnly(uri, false));
         }
-        return getSmbFileStrictNego(uri);
+        return fileForMode(uri, getServerProtocolMode(getEndpoint(uri), use));
     }
 
     public static NovaSmbFile getSmbFileStrictNego(Uri uri) throws MalformedURLException, SmbException {
-        SmbProtocolMode mode = getServerProtocolMode(uri);
+        return fileForMode(uri, getServerProtocolMode(uri));
+    }
+
+    private static NovaSmbFile fileForMode(Uri uri, SmbProtocolMode mode) throws MalformedURLException {
         CIFSContext context;
         if (mode == SmbProtocolMode.SMB2_OR_LATER) {
             // Keep multi-protocol negotiation for normal SMB2 servers. Besides being

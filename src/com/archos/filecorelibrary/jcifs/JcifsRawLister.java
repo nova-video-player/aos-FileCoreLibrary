@@ -61,7 +61,7 @@ public class JcifsRawLister extends RawLister {
             uriString += "/";
             mUri = Uri.parse(uriString);
         }
-        NovaSmbFile nSmbFile = getSmbFile(mUri);
+        NovaSmbFile nSmbFile = getSmbFile(mUri, JcifsUtils.ProbeUse.SCAN);
         if (nSmbFile == null || nSmbFile.smbFile == null) {
             return null;
         }
@@ -70,7 +70,7 @@ public class JcifsRawLister extends RawLister {
         } catch (SmbException e) {
             if (!isRetryable(e)) throw e;
             log.warn("getFileList: retryable error for {}, retrying with a fresh handle", mUri, e);
-            NovaSmbFile retryFile = getSmbFile(mUri);
+            NovaSmbFile retryFile = getSmbFile(mUri, JcifsUtils.ProbeUse.SCAN);
             if (retryFile == null || retryFile.smbFile == null) throw e;
             return list(retryFile);
         } catch (Exception e) {

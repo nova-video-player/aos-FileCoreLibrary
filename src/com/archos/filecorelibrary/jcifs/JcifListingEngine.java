@@ -49,7 +49,7 @@ public class JcifListingEngine extends ListingEngine {
 
     final private Uri mUri;
     final private JcifListingThread mListingThread;
-    private boolean mAbort = false;
+    private volatile boolean mAbort = false;
 
     public JcifListingEngine(Context context, Uri uri) {
         super(context);
@@ -69,13 +69,16 @@ public class JcifListingEngine extends ListingEngine {
                 }
             }
         });
-        mListingThread.start();
         preLaunchTimeOut();
+        mListingThread.start();
     }
 
     @Override
-    public void abort() {
+    public synchronized void abort() {
         mAbort = true;
+        // Interrupt only the probe or the wait for it. A listing already in progress may
+        // share its authenticated transport with playback.
+        if (mListingThread.probing) mListingThread.interrupt();
     }
 
     private SmbFileFilter mFileFilter = new SmbFileFilter() {
@@ -105,11 +108,17 @@ public class JcifListingEngine extends ListingEngine {
     };
 
     private final class JcifListingThread extends Thread {
+        private boolean probing = true; // guarded by the enclosing listing engine
 
         public void run(){
             try {
                 if (log.isDebugEnabled()) log.debug("JcifListingThread: listFiles for: {}", mUri.toString());
-                NovaSmbFile nSmbFile = getSmbFile(mUri);
+                if (mAbort || timeOutHasOccurred()) return;
+                NovaSmbFile nSmbFile = getSmbFile(mUri, JcifsUtils.ProbeUse.BROWSE);
+                synchronized (JcifListingEngine.this) {
+                    probing = false;
+                    if (mAbort || timeOutHasOccurred()) return;
+                }
                 if (nSmbFile == null || nSmbFile.smbFile == null) {
                     log.error("JcifListingThread: SmbFile is null for URI: {}", mUri.toString());
                     mUiHandler.post(() -> {
@@ -120,17 +129,7 @@ public class JcifListingEngine extends ListingEngine {
                     return;
                 }
                 SmbFile[] listFiles = nSmbFile.smbFile.listFiles(mFileFilter);
-                // Check if timeout or abort occurred
-                if (timeOutHasOccurred() || mAbort) {
-                    mUiHandler.post(new Runnable() {
-                        public void run() {
-                            if (mListener != null) { // always report end even when aborted
-                                mListener.onListingEnd();
-                            }
-                        }
-                    });
-                    return;
-                }
+                if (mAbort || timeOutHasOccurred()) return;
 
                 // Avoid to have time-out triggered while doing the "post-processing" of the list
                 noTimeOut();
@@ -193,19 +192,6 @@ public class JcifListingEngine extends ListingEngine {
                     Collections.sort(allFiles, comparator);
                 }
 
-                // Check if abort occurred (Well, checking here again in case the sorting is very long, for some reason...)
-                if (mAbort) {
-                    if (log.isDebugEnabled()) log.debug("JcifListingThread: abort");
-                    mUiHandler.post(new Runnable() {
-                        public void run() {
-                            if (mListener != null) { // always report end even when aborted
-                                mListener.onListingEnd();
-                            }
-                        }
-                    });
-                    return;
-                }
-
                 // Send list to the the world
                 mUiHandler.post(new Runnable() {
                     public void run() {
@@ -228,6 +214,7 @@ public class JcifListingEngine extends ListingEngine {
                 });
             }
             catch (final SmbException e) {
+                if (mAbort || timeOutHasOccurred()) return;
                 if (log.isTraceEnabled()) log.error("JcifListingThread: SmbException (ntStatus=0x{}) for {}: {}", Integer.toHexString(e.getNtStatus()), mUri.toString(), e.getMessage(), e);
                 else log.error("JcifListingThread: SmbException (ntStatus=0x{}) for {}: {}", Integer.toHexString(e.getNtStatus()), mUri.toString(), e.getMessage());
                 if (isAuthStatus(e)) {
