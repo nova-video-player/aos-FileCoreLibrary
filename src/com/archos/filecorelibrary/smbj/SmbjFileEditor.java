@@ -88,21 +88,36 @@ public class SmbjFileEditor extends FileEditor {
         File file = openReadOnlyFile(requireUtils(), options);
         try {
             InputStream input;
-            if (options.conservative()) {
+            if (options.conservative() || options.purpose == ReadOptions.Purpose.PLAYBACK) {
                 // FileInputStream always prefetches. Demand reads avoid a spare 1 MiB
                 // request when serving a small range, poster or subtitle.
                 input = new InputStream() {
                     private long position = from;
+                    private InputStream sequential;
                     @Override public int read() throws java.io.IOException {
                         byte[] one = new byte[1];
                         return read(one, 0, 1) < 0 ? -1 : one[0] & 255;
                     }
-                    @Override public int read(byte[] b, int off, int len) {
+                    @Override public int read(byte[] b, int off, int len) throws java.io.IOException {
                         java.util.Objects.checkFromIndexSize(off, len, b.length);
                         if (len == 0) return 0;
+                        // Probe and seek requests often end after a single small read.
+                        // Restore SMBJ prefetch once the reader stays at this offset.
+                        if (!options.conservative() && position - from >= 4 * 1024 * 1024) {
+                            if (sequential == null) {
+                                sequential = file.getInputStream();
+                                if (sequential.skip(position) != position)
+                                    throw new java.io.IOException("Unable to seek SMBJ stream");
+                            }
+                            return sequential.read(b, off, len);
+                        }
                         int n = file.read(b, position, off, Math.min(len, 65536));
                         if (n > 0) position += n;
+                        else if (n == 0) return -1;
                         return n;
+                    }
+                    @Override public void close() throws java.io.IOException {
+                        if (sequential != null) sequential.close();
                     }
                 };
             } else {
