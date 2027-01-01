@@ -14,6 +14,8 @@
 
 package com.archos.filecorelibrary.samba;
 
+import com.archos.filecorelibrary.ProfileStorage;
+
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
@@ -63,7 +65,7 @@ public class NetworkCredentialsDatabase {
     private boolean credentialsLoaded;
     private DatabaseHelper mDBHelper;
     private SQLiteDatabase mDB;
-    private static final String DATABASE_NAME = "credentials_db";
+    private static final String DATABASE_NAME = ProfileStorage.name("credentials_db");
     private static final String CREDENTIALS_TABLE = "credentials_table";
     private static final String KEY_PATH = "path";
     private static final String KEY_USERNAME = "username";
