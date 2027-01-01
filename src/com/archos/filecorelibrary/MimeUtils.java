@@ -382,7 +382,7 @@ public final class MimeUtils {
         add("video/wtv", "wtv");
         // avos extra extensions
         add("audio/avos-adts", "adts");
-        add("video/avos-ac3", "ac3");
+        add("audio/ac3", "ac3");
         add("video/avos-rca", "rca");
         add("video/avos-rcv", "rcv");
         add("video/avos-gvi", "gvi");
