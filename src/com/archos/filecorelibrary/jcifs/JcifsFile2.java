@@ -19,7 +19,6 @@ import com.archos.filecorelibrary.NetworkHost;
 
 import android.content.Context;
 import android.net.Uri;
-import android.util.Log;
 
 import com.archos.filecorelibrary.FileEditor;
 import com.archos.filecorelibrary.FileUtils;
@@ -30,7 +29,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.net.MalformedURLException;
-import java.net.UnknownHostException;
 
 import org.codelibs.jcifs.smb.impl.SmbAuthException;
 import org.codelibs.jcifs.smb.impl.SmbException;
@@ -79,13 +77,13 @@ public class JcifsFile2 extends MetaFile2 {
 
     private void buildJcifsFile2(SmbFile file, String shareName, String shareIp) throws SmbException {
         if (shareIp == null) shareIp = shareName;
-        buildJcifsFile2(file);
+        buildJcifsFile2(file, true);
         mUriString = NetworkHost.replaceHost(mUriString, shareIp, shareName);
         mName = NetworkHost.replaceLeadingHost(mName, shareIp, shareName);
     }
 
     private void buildJcifsFile2(NovaSmbFile nFile) throws SmbException {
-        buildJcifsFile2(nFile.smbFile);
+        buildJcifsFile2(nFile.smbFile, false);
         mUriString = FileUtils.escapeUriPathDelimiters(nFile.getCanonicalPath());
         mName = nFile.getName();
         if (log.isDebugEnabled()) log.debug("buildJcifsFile2(NovaSmbFile): canonicalPath=[{}], encodedUriString=[{}], name=[{}]", nFile.getCanonicalPath(), mUriString, mName);
@@ -96,22 +94,26 @@ public class JcifsFile2 extends MetaFile2 {
         }
     }
 
-    private void buildJcifsFile2(SmbFile file) throws SmbException {
+    private void buildJcifsFile2(SmbFile file, boolean fromListing) throws SmbException {
 
         if (file == null) {
             throw new IllegalArgumentException("JcifsFile2: file cannot be null");
         }
-        // Only use methods doing no network access here
         mUriString = FileUtils.escapeUriPathDelimiters(file.getCanonicalPath());
         String name  = file.getName();
         if (log.isDebugEnabled()) log.debug("buildJcifsFile2(SmbFile): canonicalPath=[{}], encodedUriString=[{}], name=[{}]", file.getCanonicalPath(), mUriString, name);
         mIsDirectory = file.isDirectory();
         mIsFile = file.isFile();
         mLastModified = file.lastModified();
-        mCanRead = false;
+
+        // canRead(), canWrite() and getType() each trigger TREE_CONNECT on a share root.
+        // Let users open listed shares (including hidden ones) and check access then.
+        boolean listedShare = fromListing && mIsDirectory && file.getShare() != null
+                && "\\".equals(file.getUncPath());
+        mCanRead = listedShare;
         mCanWrite = false;
         mLength = 0;
-        if (mIsDirectory || mIsFile) {
+        if (!listedShare && (mIsDirectory || mIsFile)) {
             // generates an exception in case of a directory not accessible but need this information for deletion
             try {
                 mCanRead = file.canRead();
@@ -125,18 +127,9 @@ public class JcifsFile2 extends MetaFile2 {
             }
         }
 
-        if (mIsDirectory) { // for a directory canWrite can only be tested by creating a file
-            // clutters #1048 NAS recycle folders... thus assume canWrite=true
-            /*
-            try {
-                SmbFile tempFile = new SmbFile(file, "testCanWriteNova.tmp");
-                tempFile.createNewFile();
-                tempFile.delete();
-                mCanWrite = true;
-            } catch (MalformedURLException | SmbException | UnknownHostException e) {
-                mCanWrite = false;
-            }
-             */
+        // Assume ordinary directories are writable to avoid creating test files (#1048).
+        // A listed share is a navigation target and should not offer Delete.
+        if (mIsDirectory && !listedShare) {
             mCanWrite = true;
         }
 

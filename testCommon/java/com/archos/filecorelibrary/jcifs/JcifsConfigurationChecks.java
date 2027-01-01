@@ -125,6 +125,42 @@ public abstract class JcifsConfigurationChecks {
     }
 
     @Test
+    public void listedSharesAreBrowsableWithoutOpeningThem() throws Exception {
+        for (String share : Arrays.asList("Movies", "C$", "ADMIN$", "Family$")) {
+            try (SmbFile file = new SmbFile("smb://192.0.2.1:1445/" + share + "/", JcifsUtils.getBaseContext(true)) {
+                @Override public boolean canRead() { throw new AssertionError("Unexpected share read probe"); }
+                @Override public boolean canWrite() { throw new AssertionError("Unexpected share write probe"); }
+                @Override public int getType() { throw new AssertionError("Share type lookup connects to the share"); }
+            }) {
+                JcifsFile2 entry = new JcifsFile2(file, "nas.invalid", "192.0.2.1");
+                assertTrue(entry.isDirectory());
+                assertFalse(entry.isFile());
+                assertTrue(entry.canRead());
+                assertFalse(entry.canWrite());
+                assertEquals(share, entry.getName());
+                assertEquals("smb://nas.invalid:1445/" + share + "/", entry.getUri().toString());
+            }
+        }
+    }
+
+    @Test
+    public void listedSubdirectoriesStillUseTheirOwnAttributes() throws Exception {
+        try (SmbFile file = new SmbFile(SHARE + "Family$/", JcifsUtils.getBaseContext(true)) {
+            @Override public boolean isDirectory() { return true; }
+            @Override public boolean isFile() { return false; }
+            @Override public long lastModified() { return 1234L; }
+            @Override public boolean canRead() { return false; }
+            @Override public boolean canWrite() { return false; }
+        }) {
+            JcifsFile2 entry = new JcifsFile2(file, "nas.invalid", null);
+            assertEquals("Family$", entry.getName());
+            assertEquals(1234L, entry.lastModified());
+            assertFalse(entry.canRead());
+            assertTrue(entry.canWrite());
+        }
+    }
+
+    @Test
     public void rejectedProbesTryMixedThenDirectSmb2ThenSmb1() throws Exception {
         // Close each connection after its first negotiate packet. No authentication or LAN access.
         try (ServerSocket server = new ServerSocket(0, 3, InetAddress.getByName("127.0.0.1"))) {
