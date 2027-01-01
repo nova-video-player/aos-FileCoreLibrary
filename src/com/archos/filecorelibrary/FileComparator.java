@@ -14,9 +14,13 @@
 
 package com.archos.filecorelibrary;
 
-import java.util.Comparator;
+import android.os.Build;
 
 import com.archos.filecorelibrary.ListingEngine.SortOrder;
+
+import java.text.Collator;
+import java.util.Comparator;
+import java.util.Locale;
 
 public class FileComparator {
 
@@ -56,17 +60,38 @@ public class FileComparator {
         }
     }
 
+    private static Comparator<? super String> createNameCollator() {
+        Locale locale = Locale.getDefault();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            android.icu.text.Collator collator = android.icu.text.Collator.getInstance(locale);
+            collator.setStrength(android.icu.text.Collator.SECONDARY);
+            if (collator instanceof android.icu.text.RuleBasedCollator) {
+                ((android.icu.text.RuleBasedCollator) collator).setNumericCollation(true);
+            }
+            return collator;
+        }
+        Collator collator = Collator.getInstance(locale);
+        collator.setStrength(Collator.SECONDARY);
+        return collator;
+    }
+
     public class SortByNameAsc implements Comparator<MetaFile2> {
+        private final Comparator<? super String> collator = createNameCollator();
+
         @Override
         public int compare(MetaFile2 file1, MetaFile2 file2) {
-            return file1.getName().compareToIgnoreCase(file2.getName());
+            String first = file1.getName();
+            String second = file2.getName();
+            int order = collator.compare(first, second);
+            // Keep ties such as "Episode 02" and "Episode 2" independent of listing order.
+            return order != 0 ? order : first.compareTo(second);
         }
     }
 
-    public class SortByNameDesc implements Comparator<MetaFile2> {
+    public class SortByNameDesc extends SortByNameAsc {
         @Override
         public int compare(MetaFile2 file1, MetaFile2 file2) {
-            return file2.getName().compareToIgnoreCase(file1.getName());
+            return super.compare(file2, file1);
         }
     }
 
