@@ -43,6 +43,35 @@ public class ReadOptionsTest {
         assertThrows(IOException.class, () -> TransferDiagnostic.verify(5, 5, "a", "b"));
         TransferDiagnostic.verify(5, 5, "a", "a");
     }
+
+    @Test public void playbackProbeCountsDeliveredBytesAndStopsAtTheBoundary() throws Exception {
+        byte[] buffer = new byte[1024 * 1024];
+        InputStream source = new ByteArrayInputStream(new byte[2 * buffer.length]) {
+            @Override public synchronized int read(byte[] b, int off, int len) {
+                return super.read(b, off, pos == 0 ? 17 : len);
+            }
+        };
+        ReadOptions options = new ReadOptions(ReadOptions.Purpose.PLAYBACK, -1, false, 65536);
+        try (InputStream in = options.wrap(source)) {
+            assertEquals(0, in.read(buffer, 0, 0));
+            assertEquals(17, in.read(buffer));
+            for (int i = 0; i < 3; i++) assertEquals(65536, in.read(buffer));
+            assertEquals(65536 - 17, in.read(buffer));
+            assertEquals(buffer.length, in.read(buffer));
+        }
+    }
+
+    @Test public void metadataAndFiniteRangesKeepExistingReadLimits() throws Exception {
+        byte[] data = new byte[128 * 1024];
+        for (ReadOptions options : new ReadOptions[]{
+                new ReadOptions(ReadOptions.Purpose.METADATA, -1, false, 8192),
+                new ReadOptions(ReadOptions.Purpose.PLAYBACK, data.length, true, 8192)}) {
+            try (InputStream in = options.wrap(new ByteArrayInputStream(data))) {
+                assertEquals(data.length, in.read(new byte[data.length]));
+                assertEquals(-1, in.read());
+            }
+        }
+    }
     @Test public void requestCapAllowsShortReadsWithoutChangingPlaybackDefaults() throws Exception {
         ReadOptions tuning = new ReadOptions(ReadOptions.Purpose.PLAYBACK, -1, false,
                 8, 4, ReadOptions.SmbjAccess.RANDOM);

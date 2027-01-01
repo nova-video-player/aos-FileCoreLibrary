@@ -24,6 +24,7 @@ import com.archos.environment.ArchosUtils;
 import com.archos.filecorelibrary.contentstorage.ContentStorageFileEditor;
 import com.archos.filecorelibrary.jcifs.JcifsFileEditor;
 import com.archos.filecorelibrary.smbj.SmbjUtils;
+import com.archos.filecorelibrary.sshj.SshjFileEditor;
 import com.jcraft.jsch.JSchException;
 import com.jcraft.jsch.SftpException;
 
@@ -564,7 +565,7 @@ public class StreamOverHttp {
 			resolveRange();
 			try {
 				if (isCancelled()) throw new IOException("Request cancelled");
-				publishInput(editor.getInputStream(requestedStart, readOptions()));
+				publishInput(editor.getInputStream(requestedStart, readOptions(editor)));
 				// HTTP/WebDAV editors may learn the total size only from opening
 				// their response. Keep range support when metadata did not know it.
 				if (length < 0 && !jcifs) {
@@ -575,7 +576,7 @@ public class StreamOverHttp {
 						if (requestedStart > 0) {
 							closeInput(takeInput());
 							if (isCancelled()) throw new IOException("Request cancelled");
-							publishInput(editor.getInputStream(requestedStart, readOptions()));
+							publishInput(editor.getInputStream(requestedStart, readOptions(editor)));
 						}
 					}
 				}
@@ -584,20 +585,29 @@ public class StreamOverHttp {
 				canSeek = false;
 				partialResponse = false;
 				requestedStart = 0;
-				publishInput(readOptions().wrap(editor.getInputStream()));
+				publishInput(readOptions(editor).wrap(editor.getInputStream()));
 			}
 		}
 
-        private ReadOptions readOptions() {
+        private ReadOptions readOptions(FileEditor editor) {
             boolean bounded = partialResponse && requestedEnd < length - 1;
             long count = partialResponse ? requestedEnd - requestedStart + 1 : length;
             ReadOptions.Purpose purpose = supersedableMediaRequest
                     && (mReadMode == ReadMode.PLAYBACK || mExplicitUpstreamBufferSize)
                     ? ReadOptions.Purpose.PLAYBACK : ReadOptions.Purpose.METADATA;
             ReadOptions tuning = mDiagnosticOptions;
-            return tuning == null ? new ReadOptions(purpose, count, bounded)
-                    : new ReadOptions(purpose, count, bounded, tuning.sftpDepth,
-                            tuning.requestBytes, tuning.smbjAccess);
+            if (tuning != null) {
+                return new ReadOptions(purpose, count, bounded, tuning.sftpDepth,
+                        tuning.requestBytes, tuning.smbjAccess);
+            }
+            int probeReadBytes = 0;
+            if (!mExplicitUpstreamBufferSize) {
+                // jCIFS fills synchronously. SSHJ queues up to 17 requests on
+                // its first read, so keep that pipeline active with smaller packets.
+                if (editor instanceof JcifsFileEditor) probeReadBytes = 64 * 1024;
+                if (editor instanceof SshjFileEditor) probeReadBytes = 8 * 1024;
+            }
+            return new ReadOptions(purpose, count, bounded, probeReadBytes);
         }
 
 		private void handleResponse() throws IOException {

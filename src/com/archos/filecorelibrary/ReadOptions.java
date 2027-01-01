@@ -19,8 +19,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Objects;
 
-/** Per-open policy. Legacy editor APIs and production playback defaults are unchanged. */
+/** Per-open policy for file editors and the playback proxy. */
 public final class ReadOptions {
+    private static final int PLAYBACK_PROBE_BYTES = 256 * 1024;
+    private final int probeReadBytes;
+
     public enum Purpose { DEFAULT, METADATA, PLAYBACK }
     public enum SmbjAccess { RANDOM, SEQUENTIAL, UNSPECIFIED }
     public static final ReadOptions DEFAULT = new ReadOptions(Purpose.DEFAULT, -1, false);
@@ -33,14 +36,24 @@ public final class ReadOptions {
     public final SmbjAccess smbjAccess;
 
     public ReadOptions(Purpose purpose, long maxBytes, boolean boundedRange) {
-        this(purpose, maxBytes, boundedRange, 0, 0, SmbjAccess.RANDOM);
+        this(purpose, maxBytes, boundedRange, 0);
+    }
+
+    ReadOptions(Purpose purpose, long maxBytes, boolean boundedRange, int probeReadBytes) {
+        this(purpose, maxBytes, boundedRange, 0, 0, SmbjAccess.RANDOM, probeReadBytes);
     }
 
     public ReadOptions(Purpose purpose, long maxBytes, boolean boundedRange,
                        int sftpDepth, int requestBytes, SmbjAccess smbjAccess) {
+        this(purpose, maxBytes, boundedRange, sftpDepth, requestBytes, smbjAccess, 0);
+    }
+
+    private ReadOptions(Purpose purpose, long maxBytes, boolean boundedRange,
+                        int sftpDepth, int requestBytes, SmbjAccess smbjAccess, int probeReadBytes) {
         if (maxBytes < -1 || sftpDepth < 0 || sftpDepth > 64 || requestBytes < 0
                 || requestBytes > 1024 * 1024) throw new IllegalArgumentException("Invalid read policy");
         this.purpose = Objects.requireNonNull(purpose);
+        this.probeReadBytes = purpose == Purpose.PLAYBACK && !boundedRange ? probeReadBytes : 0;
         this.maxBytes = maxBytes;
         this.boundedRange = boundedRange;
         this.sftpDepth = sftpDepth;
@@ -54,9 +67,10 @@ public final class ReadOptions {
     /** Clamp before reaching the backend, including skip; close still owns the backend. */
     public InputStream wrap(InputStream input) {
         Objects.requireNonNull(input);
-        if (maxBytes < 0 && requestBytes == 0) return input;
+        if (maxBytes < 0 && requestBytes == 0 && probeReadBytes == 0) return input;
         return new FilterInputStream(input) {
             private long remaining = maxBytes;
+            private int probeRemaining = probeReadBytes > 0 ? PLAYBACK_PROBE_BYTES : 0;
             private final java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
             private void checkOpen() throws IOException {
                 if (closed.get()) throw new IOException("Stream closed");
@@ -72,7 +86,11 @@ public final class ReadOptions {
                 if (remaining == 0) return -1;
                 if (remaining > 0) len = (int) Math.min(remaining, len);
                 if (requestBytes > 0) len = Math.min(requestBytes, len);
+                // Probes often abandon a range. Count actual bytes so short reads
+                // cannot enable large refills before the player stays on this range.
+                if (probeRemaining > 0) len = Math.min(len, Math.min(probeReadBytes, probeRemaining));
                 int n = in.read(b, off, len);
+                if (n > 0 && probeRemaining > 0) probeRemaining -= n;
                 if (n > 0 && remaining > 0) remaining -= n;
                 return n;
             }

@@ -126,17 +126,19 @@ public class StreamOverHttpBufferTest {
     }
 
     @Test
-    public void playbackHttpTransferKeepsOneMiBRefills() throws Exception {
+    public void playbackHttpTransferRampsUpToOneMiBRefills() throws Exception {
         assertHttpTransfer(false, StreamOverHttp.ReadMode.PLAYBACK, MIB);
     }
 
     @Test
-    public void unknownLengthPlaybackHttpTransferKeepsOneMiBRefills() throws Exception {
+    public void unknownLengthPlaybackHttpTransferRampsUpToOneMiBRefills() throws Exception {
         assertHttpTransfer(true, StreamOverHttp.ReadMode.PLAYBACK, MIB);
     }
 
     private static void assertHttpTransfer(boolean unknownLength, StreamOverHttp.ReadMode mode, int refillSize) throws Exception {
-        RecordingInputStream source = new RecordingInputStream(10 * MIB + 317);
+        ArchosUtils.setGlobalContext(ApplicationProvider.getApplicationContext());
+        int prefix = mode == StreamOverHttp.ReadMode.PLAYBACK ? 256 * 1024 : 0;
+        RecordingInputStream source = new RecordingInputStream(prefix + 10 * MIB + 317);
         source.maxRequest = refillSize;
         StreamOverHttp proxy = new StreamOverHttp(SMB_URI, "video/mp4", mode) {
             @Override MetaFile2 getMetaFile(Uri uri) { return null; }
@@ -156,10 +158,47 @@ public class StreamOverHttpBufferTest {
             try (InputStream input = connection.getInputStream()) {
                 assertArrayEquals(expected(source.length), readAll(input));
             }
-            assertEquals(Integer.valueOf(refillSize), source.requests.get(0));
+            for (int i = 0; i < prefix / 65536; i++) {
+                assertEquals(Integer.valueOf(65536), source.requests.get(i));
+            }
+            assertEquals(Integer.valueOf(refillSize), source.requests.get(prefix / 65536));
             if (!unknownLength) assertEquals(Integer.valueOf(317), source.requests.get(source.requests.size() - 1));
         } finally {
             connection.disconnect();
+            proxy.close();
+        }
+    }
+
+    @Test
+    public void sshjPlaybackLimitsInitialRequestsOnEachOpenEndedSeek() throws Exception {
+        ArchosUtils.setGlobalContext(ApplicationProvider.getApplicationContext());
+        Uri uri = Uri.parse("sftp://server/video.mkv");
+        List<RecordingInputStream> sources = new ArrayList<>();
+        StreamOverHttp proxy = new StreamOverHttp(uri, "video/mp4", StreamOverHttp.ReadMode.PLAYBACK) {
+            @Override MetaFile2 getMetaFile(Uri target) { return null; }
+            @Override FileEditor getFileEditor(Uri target) {
+                return new SshjFileEditor(target) {
+                    @Override public long length() { return MIB; }
+                    @Override public InputStream getInputStream(long from, ReadOptions options) {
+                        RecordingInputStream source = new RecordingInputStream(MIB);
+                        source.position = (int) from;
+                        sources.add(source);
+                        return options.wrap(source);
+                    }
+                };
+            }
+        };
+        try {
+            byte[] data = expected(MIB);
+            for (int start : new int[]{123, 4567}) {
+                assertHttpResponse(proxy, "video.mkv", "bytes=" + start + "-", 206,
+                        Arrays.copyOfRange(data, start, MIB), "bytes " + start + "-" + (MIB - 1) + "/" + MIB);
+                assertTrue(proxy.awaitIdle(2000));
+                List<Integer> requests = sources.get(sources.size() - 1).requests;
+                assertEquals(java.util.Collections.nCopies(32, 8192), requests.subList(0, 32));
+                assertEquals(Integer.valueOf(81920), requests.get(32));
+            }
+        } finally {
             proxy.close();
         }
     }
