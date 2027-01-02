@@ -23,6 +23,8 @@ import android.net.Uri;
 import androidx.test.core.app.ApplicationProvider;
 
 import com.archos.environment.ArchosUtils;
+import com.archos.filecorelibrary.ftp.FTPFile2;
+import com.archos.filecorelibrary.ftp.FtpFileEditor;
 import com.archos.filecorelibrary.jcifs.JcifsFileEditor;
 import com.archos.filecorelibrary.localstorage.JavaFile2;
 import com.archos.filecorelibrary.localstorage.LocalStorageFileEditor;
@@ -30,6 +32,7 @@ import com.archos.filecorelibrary.sftp.SftpFileEditor;
 import com.archos.filecorelibrary.smbj.SmbjFileEditor;
 import com.archos.filecorelibrary.sshj.SshjFileEditor;
 
+import org.apache.commons.net.ftp.FTPFile;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -48,6 +51,7 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28)
@@ -198,6 +202,62 @@ public class StreamOverHttpBufferTest {
                 assertEquals(java.util.Collections.nCopies(32, 8192), requests.subList(0, 32));
                 assertEquals(Integer.valueOf(81920), requests.get(32));
             }
+        } finally {
+            proxy.close();
+        }
+    }
+
+    @Test
+    public void ftpPlaybackReusesKnownSizeAcrossRanges() throws Exception {
+        checkFtpSize("ftp", StreamOverHttp.ReadMode.PLAYBACK, 1000, 0);
+        checkFtpSize("ftps", StreamOverHttp.ReadMode.PLAYBACK, 1000, 0);
+    }
+
+    @Test
+    public void ftpStillQueriesMissingSizesAndRefreshesMetadata() throws Exception {
+        checkFtpSize("ftp", StreamOverHttp.ReadMode.PLAYBACK, 0, 2);
+        checkFtpSize("ftps", StreamOverHttp.ReadMode.PLAYBACK, -1, 2);
+        checkFtpSize("ftp", StreamOverHttp.ReadMode.DEFAULT, 800, 2);
+    }
+
+    private void checkFtpSize(String scheme, StreamOverHttp.ReadMode mode, long size, int expectedQueries)
+            throws Exception {
+        ArchosUtils.setGlobalContext(ApplicationProvider.getApplicationContext());
+        byte[] content = expected(1000);
+        AtomicInteger queries = new AtomicInteger();
+        FTPFile entry = new FTPFile();
+        entry.setName("video.mkv");
+        entry.setType(FTPFile.FILE_TYPE);
+        entry.setSize(size);
+        FTPFile2 file = new FTPFile2(entry, Uri.parse(scheme + "://server/video.mkv"));
+        entry.setName("video.srt");
+        entry.setSize(800); // Stale listing. The sidecar still needs an independent lookup.
+        FTPFile2 sidecar = new FTPFile2(entry, Uri.parse(scheme + "://server/video.srt"));
+        StreamOverHttp proxy = new StreamOverHttp(file, "video/x-matroska", mode) {
+            @Override public List<MetaFile2> getSubtitleList(Uri video) {
+                return java.util.Collections.singletonList(sidecar);
+            }
+
+            @Override FileEditor getFileEditor(Uri uri) {
+                return new FtpFileEditor(uri) {
+                    @Override public long length() {
+                        queries.incrementAndGet();
+                        return content.length;
+                    }
+
+                    @Override public InputStream getInputStream(long from) {
+                        return new ByteArrayInputStream(content, (int) from, content.length - (int) from);
+                    }
+                };
+            }
+        };
+        try {
+            assertHttpResponse(proxy, file.getName(), null, 200, content, null);
+            assertHttpResponse(proxy, file.getName(), "bytes=-17", 206,
+                    Arrays.copyOfRange(content, 983, 1000), "bytes 983-999/1000");
+            assertEquals(expectedQueries, queries.get());
+            assertHttpResponse(proxy, sidecar.getName(), null, 200, content, null);
+            assertEquals(expectedQueries + 1, queries.get());
         } finally {
             proxy.close();
         }

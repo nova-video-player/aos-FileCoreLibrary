@@ -22,6 +22,7 @@ import android.provider.OpenableColumns;
 
 import com.archos.environment.ArchosUtils;
 import com.archos.filecorelibrary.contentstorage.ContentStorageFileEditor;
+import com.archos.filecorelibrary.ftp.FtpFileEditor;
 import com.archos.filecorelibrary.jcifs.JcifsFileEditor;
 import com.archos.filecorelibrary.smbj.SmbjUtils;
 import com.archos.filecorelibrary.sshj.SshjFileEditor;
@@ -540,12 +541,17 @@ public class StreamOverHttp {
 			FileEditor editor = getFileEditor(target);
 			if (mDiagnostics != null) mDiagnostics.backends.add(editor.getClass().getSimpleName());
 			upstreamBufferSize = upstreamBufferSize(editor, supersedableMediaRequest);
-			if (metaFile2 != null && metaFile2.length() > 0) length = metaFile2.length();
+			long listedSize = metaFile2 != null ? metaFile2.length() : -1;
+			if (listedSize > 0) length = listedSize;
 			boolean jcifs = editor instanceof JcifsFileEditor;
+			// FTP and FTPS open a separate authenticated connection for length().
+			// The playback proxy already resolved this file when opening the source.
+			boolean knownFtpSize = editor instanceof FtpFileEditor && mReadMode == ReadMode.PLAYBACK
+					&& supersedableMediaRequest && listedSize > 0 && metaFile2.isFile();
 			try {
 				// A failed SMB metadata lookup can leave a readable video with size zero.
 				// Query it once before resolving Range, only when we need a size.
-				if (!jcifs || length < 0) {
+				if (!knownFtpSize && (!jcifs || length < 0)) {
 					long editorLength = editor.length();
 					if (editorLength > 0 || (!jcifs && editorLength == 0)) length = editorLength;
 				}
